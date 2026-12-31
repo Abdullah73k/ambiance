@@ -84,8 +84,18 @@ DMG_STAGE="$WORK/dmg-stage"
 mkdir -p "$DMG_STAGE"
 ditto "$APP" "$DMG_STAGE/${APP_NAME}.app"
 ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "$APP_NAME $VERSION" -srcfolder "$DMG_STAGE" \
-  -ov -format UDZO "$OUT_DIR/$DMG_NAME" >/dev/null
+DMG_OK=0
+for attempt in 1 2 3; do
+  rm -f "$OUT_DIR/$DMG_NAME"
+  if hdiutil create -volname "$APP_NAME $VERSION" -srcfolder "$DMG_STAGE" \
+    -fs HFS+ -ov -format UDZO "$OUT_DIR/$DMG_NAME" >/dev/null 2>&1; then
+    DMG_OK=1
+    break
+  fi
+  echo "    hdiutil busy (attempt $attempt/3), retrying..." >&2
+  sleep 2
+done
+[ "$DMG_OK" = 1 ] || { echo "error: failed creating $DMG_NAME after 3 attempts" >&2; exit 1; }
 
 if [ "$DO_NOTARIZE" = 1 ] && [ -n "${AMBIANCE_NOTARY_PROFILE:-}" ]; then
   echo "==> Submitting to Apple Notary..."

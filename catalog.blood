@@ -73,7 +73,7 @@ pub fn builtin_catalog() -> Vec<TrackMeta> {
             audio_start_sec: 60i64,
             audio_duration_sec: 360i64,
             gif_start_sec: 120i64,
-            gif_crop: "iw*0.86:ih*0.74:iw*0.07:ih*0.18"
+            gif_crop: "iw*0.92:ih*0.46:iw*0.04:ih*0.26"
         },
         TrackMeta {
             id: "gamma-space-40hz",
