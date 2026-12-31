@@ -1,0 +1,623 @@
+namespace ambiance
+
+priv const DIAG_LOG_CAPACITY: u64 = 256u64
+
+pub fn push_diag_log(mut s: AppState, level: str, source: str, message: str) {
+    let now = std.perf.now_ns()
+    if s.diag_start_ns == 0u64 {
+        s.diag_start_ns = now
+    }
+    let elapsed_ms = if now >= s.diag_start_ns { (now - s.diag_start_ns) / 1_000_000u64 } else { 0u64 }
+    s.diag_seq += 1u64
+    s.diag_logs.push(DiagLogEntry {
+        seq: s.diag_seq,
+        ts_ms: elapsed_ms,
+        level: level.clone(),
+        source: source.clone(),
+        message: message.clone()
+    })
+    if s.diag_logs.len() > DIAG_LOG_CAPACITY {
+        let drop_n = s.diag_logs.len() - DIAG_LOG_CAPACITY
+        let kept: Vec<DiagLogEntry> = []
+        for i in drop_n..s.diag_logs.len() {
+            let e = s.diag_logs[i]
+            kept.push(DiagLogEntry {
+                seq: e.seq,
+                ts_ms: e.ts_ms,
+                level: e.level.clone(),
+                source: e.source.clone(),
+                message: e.message.clone()
+            })
+        }
+        s.diag_logs = move kept
+    }
+}
+
+pub fn seed_demo_state(mut s: AppState) {
+    s.demo_mode = true
+    s.tracks = builtin_catalog()
+    s.active_index = 0u64
+    s.theme = .Dark
+    s.tab = .Player
+    s.playing = true
+    s.audio_rms = 0.44
+    s.audio_pos_sec = 74u64
+    s.anim_phase = 14u64
+    s.prefs = Prefs {
+        theme: "dark",
+        volume_pct: 68i32,
+        crossfade_ms: 2400i32,
+        glass_opacity_pct: 82i32,
+        active_track_id: "elysium",
+        favorite_ids: ["elysium", "kyoto-beta-am"]
+    }
+    s.upd_state = UPD_UP_TO_DATE
+    s.upd_version = APP_VERSION
+    s.upd_message = "Ambiance v${APP_VERSION} is up to date"
+    let tr = active_track(s)
+    let accent_rgb = parse_hex_rgb(tr.accent_hex, 0xc8a97eu32)
+    s.gif_bank = build_procedural_cloud_bank(tr.id, accent_rgb, true)
+    push_diag_log(mut s, "info", "demo", "Seeded deterministic demo state (10 tracks)")
+}
+
+pub fn build_app_shell(s: AppState, mut sh: ui.app.Shell<WinId, AppMsg>) {
+    if s.panel_visible {
+        let motion_pref: ui.MotionPref = if s.qa_instant_motion { .Instant } else { .Full }
+        let origin_opt: Option<ui.app.Point> = if s.has_panel_origin {
+            .Some(ui.app.Point.new(s.panel_origin_x, s.panel_origin_y))
+        } else {
+            .None
+        }
+        let spec = ui.app.WindowSpec {
+            kind: .FloatingPanel {
+                size: ui.Size { w: PANEL_W, h: PANEL_H }
+                origin: origin_opt
+                min: .Some(ui.Size { w: PANEL_W, h: PANEL_H })
+                focus: .Activating
+                ignores_mouse: false
+                close: .Hide
+                visible: true
+            }
+            theme: tokens_theme(s.theme)
+            motion: motion_pref
+            capacity: 2048u64
+        }
+        sh.window_with(WinId.Main, "Ambiance", spec)
+        sh.on_close(AppMsg.HidePanel)
+        sh.on_quit(AppMsg.Quit)
+        if s.wake_fd >= 0i32 {
+            sh.fd(s.wake_fd, AppMsg.BgWake)
+        }
+        let tick_ms: i64 = if s.playing { 95i64 } else { 500i64 }
+        sh.every("amb_tick", std.time.millis(tick_ms), AppMsg.Tick)
+    } else {
+        if s.wake_fd >= 0i32 {
+            sh.fd(s.wake_fd, AppMsg.BgWake)
+        }
+        sh.on_quit(AppMsg.Quit)
+        let bg_ms: i64 = if s.timer.active { 1000i64 } else { 5000i64 }
+        sh.every("amb_bg", std.time.millis(bg_ms), AppMsg.Tick)
+    }
+}
+
+pub fn update_app_state(mut s: AppState, move msg: AppMsg, mut cmds: ui.Cmds<AppMsg>) {
+    match move msg {
+        .SelectTab(t) => {
+            s.tab = t
+        }
+        .SelectTrack(ix) => {
+            if ix < s.tracks.len() {
+                s.active_index = ix
+                s.prefs.active_track_id = s.tracks[ix].id.clone()
+                s.playing = true
+                s.pending_audio_switch = true
+                s.pending_gif_reload = true
+                s.pending_glass_sync = true
+                s.dirty_prefs = true
+                s.tab = .Player
+            }
+        }
+        .TogglePlay => {
+            s.playing = !s.playing
+            s.pending_audio_switch = true
+        }
+        .NextTrack => {
+            if s.tracks.len() > 0u64 {
+                s.active_index = next_track_index(s.active_index, s.tracks.len())
+                s.prefs.active_track_id = s.tracks[s.active_index].id.clone()
+                s.playing = true
+                s.pending_audio_switch = true
+                s.pending_gif_reload = true
+                s.pending_glass_sync = true
+                s.dirty_prefs = true
+            }
+        }
+        .PrevTrack => {
+            if s.tracks.len() > 0u64 {
+                s.active_index = prev_track_index(s.active_index, s.tracks.len())
+                s.prefs.active_track_id = s.tracks[s.active_index].id.clone()
+                s.playing = true
+                s.pending_audio_switch = true
+                s.pending_gif_reload = true
+                s.pending_glass_sync = true
+                s.dirty_prefs = true
+            }
+        }
+        .SetVolume(pct) => {
+            let clamped = clamp_volume(pct)
+            s.prefs.volume_pct = clamped
+            s.muted = clamped == 0i32
+            if clamped > 0i32 { s.prev_volume_pct = clamped }
+            s.dirty_prefs = true
+        }
+        .ToggleMute => {
+            if s.muted || s.prefs.volume_pct == 0i32 {
+                s.muted = false
+                if s.prefs.volume_pct == 0i32 {
+                    s.prefs.volume_pct = if s.prev_volume_pct > 0i32 { s.prev_volume_pct } else { 65i32 }
+                }
+            } else {
+                s.prev_volume_pct = s.prefs.volume_pct
+                s.muted = true
+            }
+            s.dirty_prefs = true
+        }
+        .ToggleRepeat => {
+            let cur = repeat_from_str(s.prefs.repeat_mode)
+            let nxt: RepeatMode = if cur == .LoopOne { .LoopAll } else { .LoopOne }
+            s.prefs.repeat_mode = repeat_to_str(nxt)
+            s.dirty_prefs = true
+        }
+        .ToggleFavorite(tid) => {
+            let _ = toggle_favorite(mut s.prefs, tid)
+            s.dirty_prefs = true
+        }
+        .SetCategory(cat) => {
+            s.category = cat
+            s.prefs.category_filter = category_to_str(cat)
+            s.dirty_prefs = true
+        }
+        .StartTimer(mins) => {
+            start_focus_timer(mut s.timer, mins)
+            s.timer.fade_on_complete = s.prefs.fade_on_timer_end
+            s.last_timer_tick_ns = std.perf.now_ns()
+            s.prefs.timer_preset_min = mins.to_i32()
+            s.dirty_prefs = true
+            if !s.playing {
+                s.playing = true
+                s.pending_audio_switch = true
+            }
+        }
+        .StopTimer => {
+            stop_focus_timer(mut s.timer)
+        }
+        .SetTheme(t) => {
+            s.theme = t
+            s.prefs.theme = theme_to_str(t)
+            s.pending_glass_sync = true
+            if !s.gif_bank.from_gif_file { s.pending_gif_reload = true }
+            s.dirty_prefs = true
+        }
+        .ToggleTheme => {
+            let nxt: ThemeMode = if s.theme == .Dark { .Light } else { .Dark }
+            s.theme = nxt
+            s.prefs.theme = theme_to_str(nxt)
+            s.pending_glass_sync = true
+            if !s.gif_bank.from_gif_file { s.pending_gif_reload = true }
+            s.dirty_prefs = true
+        }
+        .SetGlassPct(pct) => {
+            s.prefs.glass_opacity_pct = clamp_glass_pct(pct)
+            s.pending_glass_sync = true
+            s.dirty_prefs = true
+        }
+        .SetCrossfadeMs(ms) => {
+            s.prefs.crossfade_ms = clamp_crossfade_ms(ms)
+            s.dirty_prefs = true
+        }
+        .ToggleDockIcon => {
+            s.prefs.show_dock_icon = !s.prefs.show_dock_icon
+            s.pending_dock_sync = true
+            s.dirty_prefs = true
+        }
+        .ToggleLaunchAtLogin => {
+            s.prefs.launch_at_login = !s.prefs.launch_at_login
+            s.pending_login_sync = true
+            s.dirty_prefs = true
+        }
+        .ToggleFadeOnTimer => {
+            s.prefs.fade_on_timer_end = !s.prefs.fade_on_timer_end
+            s.timer.fade_on_complete = s.prefs.fade_on_timer_end
+            s.dirty_prefs = true
+        }
+        .OpenActiveYouTube => {
+            let tr = active_track(s)
+            s.pending_open_url = tr.youtube_url.clone()
+        }
+        .CheckUpdates => {
+            s.pending_check_updates = true
+        }
+        .HidePanel => {
+            s.panel_visible = false
+        }
+        .BgWake | .Tick => {
+            if s.playing {
+                s.anim_phase += 1u64
+            }
+        }
+        .Quit => {
+            s.ctl_quit_requested = true
+            cmds.quit()
+        }
+    }
+}
+
+priv fn sync_active_audio(mut s: AppState, force_reload: bool) needs { AudioSys, std.sys.Env, std.sys.Fs } {
+    let tr = active_track(s)
+    let eff_vol = if s.muted { 0i32 } else { s.prefs.volume_pct }
+    if force_reload {
+        if s.playing {
+            let path = if s.demo_mode {
+                ""
+            } else {
+                resolve_track_file(tr.id, "m4a", s.bundle_res_dir)
+            }
+            let ok = audio_play_track_file(path, eff_vol, s.prefs.crossfade_ms, true)
+            if !ok && !s.demo_mode {
+                s.playing = false
+                push_diag_log(mut s, "warn", "audio", "Missing audio file for ${tr.id}; run ./scripts/fetch-tracks.sh")
+            } else {
+                push_diag_log(mut s, "info", "audio", "Playing ${tr.id} (vol=${eff_vol}%)")
+            }
+        } else {
+            AudioSys.pause()
+            push_diag_log(mut s, "info", "audio", "Paused ${tr.id}")
+        }
+    } else {
+        audio_set_volume_pct(eff_vol, 120i32)
+    }
+    audio_sync_now_playing(tr.title, tr.artist, tr.subtitle, s.playing)
+}
+
+priv fn pump_focus_timer(mut s: AppState, now_ns: u64) needs { AudioSys } {
+    if !s.timer.active { return }
+    if s.last_timer_tick_ns == 0u64 {
+        s.last_timer_tick_ns = now_ns
+        return
+    }
+    if now_ns < s.last_timer_tick_ns + 1_000_000_000u64 { return }
+    let elapsed = (now_ns - s.last_timer_tick_ns) / 1_000_000_000u64
+    s.last_timer_tick_ns += elapsed * 1_000_000_000u64
+    if tick_focus_timer(mut s.timer, elapsed) {
+        if s.timer.fade_on_complete {
+            AudioSys.stop(3000i32)
+            s.playing = false
+        }
+        push_diag_log(mut s, "info", "timer", "Focus session complete (${s.timer.preset_minutes}m)")
+    }
+}
+
+/// Launches the live macOS menu-bar and floating translucent glass desktop app.
+pub fn run_desktop_app(options: LaunchOptions) -> u8 needs { BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys, ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    PlatformSys.set_headless(0i32)
+
+    let use_lock = !options.demo_mode && options.socket_path.is_empty()
+    if use_lock {
+        if PlatformSys.acquire_instance_lock() == 1i32 {
+            return 0u8
+        }
+    }
+    defer { if use_lock { PlatformSys.release_instance_lock() } }
+
+    let _ = WakeSys.init()
+    defer WakeSys.shutdown()
+
+    let _ = AudioSys.init(if options.demo_mode { 1i32 } else { 0i32 })
+    defer AudioSys.shutdown()
+
+    let res_dir = platform_bundle_resources_dir()
+    let s = AppState {
+        wake_fd: WakeSys.fd(),
+        bundle_res_dir: res_dir.clone(),
+        demo_mode: options.demo_mode,
+        headless_mode: false,
+        diag_start_ns: std.perf.now_ns()
+    }
+
+    if options.demo_mode {
+        seed_demo_state(mut s)
+        let _ = audio_play_track_file("", s.prefs.volume_pct, 0i32, true)
+    } else {
+        s.prefs = load_prefs()
+        s.tracks = load_catalog(res_dir)
+        s.theme = theme_from_str(s.prefs.theme)
+        s.category = category_from_str(s.prefs.category_filter)
+        if find_track_index(s.tracks, s.prefs.active_track_id) is .Some(ix) {
+            s.active_index = ix
+        }
+        s.prefs.launch_at_login = PlatformSys.launch_at_login_get() == 1i32
+        PlatformSys.set_dock_visible(if s.prefs.show_dock_icon { 1i32 } else { 0i32 })
+        updater_init("Abdullah73k/ambiance", APP_VERSION)
+        s.upd_message = updater_message()
+        push_diag_log(mut s, "info", "app", "Started Ambiance v${APP_VERSION}")
+    }
+    defer UpdaterSys.shutdown()
+
+    let _ = PlatformSys.tray_init()
+    defer PlatformSys.tray_shutdown()
+
+    if platform_tray_anchor(PANEL_W, PANEL_H) is .Some((ax, ay)) {
+        s.panel_origin_x = ax
+        s.panel_origin_y = ay
+        s.has_panel_origin = true
+    }
+
+    let r = ui.app.Runner.open<WinId, AppMsg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(60_000u64)
+
+    let hooks_done = false
+    let prev_vis = true
+    let last_vol = s.prefs.volume_pct
+    let last_muted = s.muted
+    let last_tray_sig = ""
+
+    while r.next(mut s, build_app_shell, draw_app_main, update_app_state) {
+        let now_ns = std.perf.now_ns()
+
+        if !hooks_done {
+            PlatformSys.install_app_hooks()
+            hooks_done = true
+        }
+
+        if !s.panel_visible && prev_vis {
+            prev_vis = false
+            s.thumb_id = ui.ImageId.none()
+        } else if s.panel_visible && !prev_vis {
+            prev_vis = true
+            s.gif_bank.gpu_dirty = true
+            s.pending_glass_sync = true
+        }
+
+        WakeSys.drain()
+        if WakeSys.term_requested() != 0i32 || s.ctl_quit_requested {
+            r.request_quit()
+            continue
+        }
+
+        // Drain menu bar & media key actions
+        loop {
+            let act = PlatformSys.tray_poll_action()
+            if act == TRAY_NONE { break }
+            if act == TRAY_TOGGLE_PANEL {
+                s.panel_visible = !s.panel_visible
+                if s.panel_visible {
+                    if platform_tray_anchor(PANEL_W, PANEL_H) is .Some((ax, ay)) {
+                        s.panel_origin_x = ax
+                        s.panel_origin_y = ay
+                        s.has_panel_origin = true
+                    }
+                    s.pending_glass_sync = true
+                    s.gif_bank.gpu_dirty = true
+                }
+            } else if act == TRAY_SHOW_PANEL {
+                s.panel_visible = true
+                if platform_tray_anchor(PANEL_W, PANEL_H) is .Some((ax, ay)) {
+                    s.panel_origin_x = ax
+                    s.panel_origin_y = ay
+                    s.has_panel_origin = true
+                }
+                s.pending_glass_sync = true
+                s.gif_bank.gpu_dirty = true
+            } else if act == TRAY_HIDE_PANEL {
+                s.panel_visible = false
+            } else if act == TRAY_TOGGLE_PLAY {
+                s.playing = !s.playing
+                s.pending_audio_switch = true
+            } else if act == TRAY_NEXT_TRACK && s.tracks.len() > 0u64 {
+                s.active_index = next_track_index(s.active_index, s.tracks.len())
+                s.prefs.active_track_id = s.tracks[s.active_index].id.clone()
+                s.playing = true
+                s.pending_audio_switch = true
+                s.pending_gif_reload = true
+                s.pending_glass_sync = true
+                s.dirty_prefs = true
+            } else if act == TRAY_PREV_TRACK && s.tracks.len() > 0u64 {
+                s.active_index = prev_track_index(s.active_index, s.tracks.len())
+                s.prefs.active_track_id = s.tracks[s.active_index].id.clone()
+                s.playing = true
+                s.pending_audio_switch = true
+                s.pending_gif_reload = true
+                s.pending_glass_sync = true
+                s.dirty_prefs = true
+            } else if act == TRAY_QUIT {
+                r.request_quit()
+            }
+        }
+
+        // Audio sync
+        if s.pending_audio_switch {
+            s.pending_audio_switch = false
+            sync_active_audio(mut s, true)
+            last_vol = s.prefs.volume_pct
+            last_muted = s.muted
+        } else if s.prefs.volume_pct != last_vol || s.muted != last_muted {
+            sync_active_audio(mut s, false)
+            last_vol = s.prefs.volume_pct
+            last_muted = s.muted
+        }
+
+        // Live RMS & position
+        s.audio_rms = AudioSys.level_rms()
+        s.audio_pos_sec = AudioSys.position_sec().to_u64()
+        pump_focus_timer(mut s, now_ns)
+
+        // Load/advance moving GIF thumbnail & upload to Metal GPU
+        if s.pending_gif_reload {
+            s.pending_gif_reload = false
+            let tr = active_track(s)
+            let accent_rgb = parse_hex_rgb(tr.accent_hex, 0x9ab0c4u32)
+            let gif_path = if s.demo_mode {
+                ""
+            } else {
+                resolve_track_file(tr.id, "gif", s.bundle_res_dir)
+            }
+            s.gif_bank = load_track_gif_bank(tr.id, gif_path, accent_rgb, s.theme == .Dark)
+        }
+
+        if s.panel_visible {
+            let need_upload = advance_gif_bank(mut s.gif_bank, now_ns, s.playing) || s.thumb_id.is_none()
+            if need_upload && s.gif_bank.frames.len() > 0u64 {
+                let fix = s.gif_bank.frame_ix
+                let cur_id = s.thumb_id
+                let w = s.gif_bank.width.to_u64()
+                let h = s.gif_bank.height.to_u64()
+                let new_id = ui.ImageId.none()
+                let _ = r.with_window(WinId.Main) { mut win =>
+                    new_id = win.replace_image(cur_id, s.gif_bank.frames[fix].pixels.view_of(), w, h)
+                }
+                if !new_id.is_none() {
+                    s.thumb_id = new_id
+                    s.gif_bank.gpu_dirty = false
+                }
+            }
+
+            if s.pending_glass_sync {
+                let tr = active_track(s)
+                let accent_rgb = parse_hex_rgb(tr.accent_hex, 0x9ab0c4u32)
+                let knobs = build_glass_knobs(s.theme, s.prefs.glass_opacity_pct, accent_rgb)
+                let _ = r.with_window(WinId.Main) { mut win =>
+                    let _ = win.set_glass(knobs)
+                }
+                s.pending_glass_sync = false
+            }
+        }
+
+        // Side effects
+        if s.pending_dock_sync {
+            s.pending_dock_sync = false
+            PlatformSys.set_dock_visible(if s.prefs.show_dock_icon { 1i32 } else { 0i32 })
+        }
+        if s.pending_login_sync {
+            s.pending_login_sync = false
+            let _ = PlatformSys.launch_at_login_set(if s.prefs.launch_at_login { 1i32 } else { 0i32 })
+        }
+        if !s.pending_open_url.is_empty() {
+            let u = s.pending_open_url.clone()
+            s.pending_open_url = ""
+            let _ = platform_open_url(u)
+        }
+        if s.pending_check_updates {
+            s.pending_check_updates = false
+            let _ = UpdaterSys.check()
+        }
+        let ustate = UpdaterSys.state()
+        if ustate != s.upd_state {
+            s.upd_state = ustate
+            s.upd_version = updater_latest_version()
+            s.upd_message = updater_message()
+        }
+        if s.dirty_prefs && !s.demo_mode {
+            s.dirty_prefs = false
+            let _ = save_prefs(s.prefs)
+        }
+
+        // Sync menu bar icon & timer label
+        let tr_now = active_track(s)
+        let timer_lbl = if s.timer.active { format_mmss(s.timer.remaining_sec) } else { "" }
+        let tray_sig = "${s.panel_visible}|${s.playing}|${tr_now.title}|${timer_lbl}"
+        if tray_sig != last_tray_sig {
+            last_tray_sig = move tray_sig
+            platform_tray_update(TrayStatus {
+                panel_visible: s.panel_visible,
+                playing: s.playing,
+                track_title: tr_now.title,
+                timer_text: timer_lbl
+            })
+        }
+    }
+
+    0u8
+}
+
+/// Renders all Ambiance views headlessly at Retina 2x in both Mist (Dark) and Cloud (Light)
+/// modes and enforces 0 findings under `ui.LayoutLintConfig.strict()`.
+pub fn run_ui_qa_render(out_dir: str) -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    std.sys.Fs.make_dir_all(out_dir) catch {
+        e => { std.sys.Stdio.eprintln("mkdir failed: $e"); return 1u8 }
+    }
+
+    let s = AppState { qa_instant_motion: true, headless_mode: true }
+    seed_demo_state(mut s)
+
+    // Prefer real downloaded moving GIF for Elysium if already present locally
+    let real_gif = resolve_track_file("elysium", "gif", "")
+    if !real_gif.is_empty() {
+        s.gif_bank = load_track_gif_bank("elysium", real_gif, 0xc8a97eu32, true)
+    }
+
+    let win = ui.Window.open(PANEL_W, PANEL_H, "Ambiance QA", .Dark, .Headless { scale: .Retina2x })
+    if !win.is_open() {
+        std.sys.Stdio.eprintln("failed opening headless GPU window")
+        return 1u8
+    }
+    defer win.close()
+
+    if s.gif_bank.frames.len() > 0u64 {
+        s.thumb_id = win.upload_image(
+            s.gif_bank.frames[0].pixels.view_of(),
+            s.gif_bank.width.to_u64(),
+            s.gif_bank.height.to_u64()
+        )
+    }
+
+    let scene = ui.Scene.open<AppMsg>(2048u64, PANEL_W, PANEL_H)
+    scene.prefer(.Instant)
+
+    let total_lint: u64 = 0u64
+    let tabs: [AppTab; 4] = [.Player, .Library, .Science, .Settings]
+    let dark_names: [str; 4] = [
+        "01_player_mist.png",
+        "02_library_mist.png",
+        "03_science_mist.png",
+        "04_settings_mist.png"
+    ]
+    for i in 0u64..4u64 {
+        s.theme = .Dark
+        s.tab = tabs[i]
+        scene.invalidate()
+        let kind = scene.step_host_with(s, mut win) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
+        let _ = win.present_offscreen(mut scene, kind, false)
+        let _ = win.screenshot(std.path.join(out_dir, dark_names[i]))
+        let findings = ui.lint_layout(scene, ui.LayoutLintConfig.strict())
+        total_lint += findings.len()
+        std.sys.Stdio.eprintln("qa ${dark_names[i]} lint_findings=${findings.len()}")
+        for j in 0u64..findings.len() {
+            let f = findings[j]
+            std.sys.Stdio.eprintln("  lint[${dark_names[i]}] node=${f.node}: ${f.detail}")
+        }
+    }
+
+    // Light (Cloud) theme views
+    let light_tabs: [AppTab; 2] = [.Player, .Library]
+    let light_names: [str; 2] = ["05_player_cloud.png", "06_library_cloud.png"]
+    for i in 0u64..2u64 {
+        s.theme = .Light
+        s.tab = light_tabs[i]
+        scene.invalidate()
+        let kind = scene.step_host_with(s, mut win) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
+        let _ = win.present_offscreen(mut scene, kind, false)
+        let _ = win.screenshot(std.path.join(out_dir, light_names[i]))
+        let findings = ui.lint_layout(scene, ui.LayoutLintConfig.strict())
+        total_lint += findings.len()
+        std.sys.Stdio.eprintln("qa ${light_names[i]} lint_findings=${findings.len()}")
+        for j in 0u64..findings.len() {
+            let f = findings[j]
+            std.sys.Stdio.eprintln("  lint[${light_names[i]}] node=${f.node}: ${f.detail}")
+        }
+    }
+
+    std.sys.Stdio.eprintln("qa complete total_lint=${total_lint}")
+    if total_lint == 0u64 { 0u8 } else { 1u8 }
+}

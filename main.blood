@@ -3,6 +3,8 @@ namespace ambiance
 priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("Ambiance v${APP_VERSION} — Calm scientifically-backed focus audio player\n\n")?
     std.sys.Stdio.write_out("Usage:\n")?
+    std.sys.Stdio.write_out("  ambiance [--demo]                   Launch menu-bar & floating glass player\n")?
+    std.sys.Stdio.write_out("  ambiance --ui-qa <dir>              Render Retina 2x QA screenshots & layout lint\n")?
     std.sys.Stdio.write_out("  ambiance tracks [category] [query]  List curated focus tracks\n")?
     std.sys.Stdio.write_out("  ambiance info <id|ix>               Inspect track scientific metadata\n")?
     std.sys.Stdio.write_out("  ambiance favorite <id>              Toggle favorite track in prefs\n")?
@@ -12,12 +14,21 @@ priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("  ambiance --help                     Show this help\n")?
 }
 
-priv fn run_cli(args: Vec<str>) -> u8 needs { BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn run_cli(args: Vec<str>) -> u8 needs { BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 0u64 {
+        return run_desktop_app(LaunchOptions {})
+    }
+    let cmd = args[0]
+    if cmd == "--help" || cmd == "-h" {
         print_usage()?
         return 0u8
     }
-    let cmd = args[0]
+    if cmd == "--demo" {
+        return run_desktop_app(LaunchOptions { demo_mode: true })
+    }
+    if cmd == "--ui-qa" && args.len() > 1u64 {
+        return run_ui_qa_render(args[1])
+    }
     if cmd == "--version" || cmd == "-V" {
         std.sys.Stdio.write_out("ambiance ${APP_VERSION}\n")?
         return 0u8
@@ -124,7 +135,7 @@ priv fn run_cli(args: Vec<str>) -> u8 needs { BufSys, WakeSys, AudioSys, Platfor
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys } {
+    provide { std.sys.Host, ui.WindowHost, BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys } {
         run_cli(std.os.args()) catch {
             std.sys.IoError { .. } => 1u8
         }

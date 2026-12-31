@@ -1,0 +1,212 @@
+namespace ambiance
+
+pub const THUMB_FALLBACK_W: u32 = 280u32
+pub const THUMB_FALLBACK_H: u32 = 158u32
+priv const MAX_GIF_FRAMES: u64 = 48u64
+
+pub struct AnimatedFrame {
+    pub delay_ms: u32 = 100u32
+    pub pixels: Vec<u8> = []
+}
+
+pub struct GifBank {
+    pub track_id: str = ""
+    pub width: u32 = THUMB_FALLBACK_W
+    pub height: u32 = THUMB_FALLBACK_H
+    pub from_gif_file: bool = false
+    pub frames: Vec<AnimatedFrame> = []
+    pub frame_ix: u64 = 0u64
+    pub last_step_ns: u64 = 0u64
+    pub gpu_dirty: bool = true
+}
+
+priv fn clamp_u8_f32(v: f32) -> u8 {
+    if v <= 0.0 { return 0u8 }
+    if v >= 255.0 { return 255u8 }
+    v.to_u8()
+}
+
+priv fn fast_wave(x: f32) -> f32 {
+    // Smooth periodic triangle-cosine approximation in [-1, 1] with zero FFI math calls.
+    let turns = x / 6.2831853
+    let frac = turns - turns.to_i64().to_f32()
+    let u = if frac < 0.0 { frac + 1.0 } else { frac }
+    let t = if u < 0.5 { u * 2.0 } else { (1.0 - u) * 2.0 }
+    // Smoothstep cubic curve mapped to [-1, 1]
+    let s = t * t * (3.0 - 2.0 * t)
+    s * 2.0 - 1.0
+}
+
+/// Generates a calm, serene cloudy mist frame tinted by `accent_rgb` (used in `--demo` or before GIF download).
+pub fn generate_cloud_frame(w: u32, h: u32, accent_rgb: u32, phase_idx: u32, dark: bool) -> Vec<u8> {
+    let total = w.to_u64() * h.to_u64() * 4u64
+    let pixels: Vec<u8> = Vec.filled(total, 255u8)
+
+    let ar = ((accent_rgb >> 16u32) & 0xFFu32).to_f32()
+    let ag = ((accent_rgb >> 8u32) & 0xFFu32).to_f32()
+    let ab = (accent_rgb & 0xFFu32).to_f32()
+
+    let base_top_r: f32 = if dark { 15.0 + ar * 0.14 } else { 216.0 + ar * 0.12 }
+    let base_top_g: f32 = if dark { 20.0 + ag * 0.15 } else { 224.0 + ag * 0.10 }
+    let base_top_b: f32 = if dark { 30.0 + ab * 0.18 } else { 236.0 + ab * 0.08 }
+
+    let base_bot_r: f32 = if dark { 24.0 + ar * 0.30 } else { 236.0 + ar * 0.08 }
+    let base_bot_g: f32 = if dark { 30.0 + ag * 0.30 } else { 240.0 + ag * 0.07 }
+    let base_bot_b: f32 = if dark { 42.0 + ab * 0.32 } else { 246.0 + ab * 0.05 }
+
+    let phase = phase_idx.to_f32() * 0.3926991
+    let fw = w.to_f32()
+    let fh = h.to_f32()
+
+    let idx: u64 = 0u64
+    for y in 0u32..h {
+        let ny = y.to_f32() / fh
+        let sky_r = base_top_r + (base_bot_r - base_top_r) * ny
+        let sky_g = base_top_g + (base_bot_g - base_top_g) * ny
+        let sky_b = base_top_b + (base_bot_b - base_top_b) * ny
+        let y_glow = 1.0 - (ny - 0.56) * (ny - 0.56) * 2.4
+        let glow_band = if y_glow > 0.0 { y_glow } else { 0.0 }
+
+        for x in 0u32..w {
+            let nx = x.to_f32() / fw
+            let w1 = fast_wave(nx * 5.2 + phase + ny * 1.4)
+            let w2 = fast_wave(nx * 9.6 - phase * 1.2 + ny * 3.1)
+            let w3 = fast_wave(ny * 6.4 + phase * 0.7 - nx * 2.8)
+            let cloud_raw = (w1 * 0.48 + w2 * 0.30 + w3 * 0.22 + 1.0) * 0.5
+            let cloud = cloud_raw * cloud_raw * (0.45 + 0.55 * glow_band)
+
+            let dx = nx - 0.5
+            let dy = (ny - 0.48) * 1.35
+            let r2 = dx * dx + dy * dy
+            let halo = if r2 < 0.42 { (0.42 - r2) * 1.15 } else { 0.0 }
+
+            let cr: f32 = if dark {
+                sky_r + cloud * (56.0 + ar * 0.34) + halo * (ar * 0.28)
+            } else {
+                sky_r + cloud * 18.0 - (1.0 - cloud) * (24.0 - ar * 0.06) + halo * 12.0
+            }
+            let cg: f32 = if dark {
+                sky_g + cloud * (60.0 + ag * 0.34) + halo * (ag * 0.28)
+            } else {
+                sky_g + cloud * 18.0 - (1.0 - cloud) * (20.0 - ag * 0.05) + halo * 12.0
+            }
+            let cb: f32 = if dark {
+                sky_b + cloud * (68.0 + ab * 0.36) + halo * (ab * 0.30)
+            } else {
+                sky_b + cloud * 16.0 - (1.0 - cloud) * (16.0 - ab * 0.04) + halo * 10.0
+            }
+
+            pixels[idx] = clamp_u8_f32(cr)
+            pixels[idx + 1u64] = clamp_u8_f32(cg)
+            pixels[idx + 2u64] = clamp_u8_f32(cb)
+            pixels[idx + 3u64] = 255u8
+            idx += 4u64
+        }
+    }
+    pixels
+}
+
+pub fn build_procedural_cloud_bank(track_id: str, accent_rgb: u32, dark: bool) -> GifBank {
+    let frames: Vec<AnimatedFrame> = []
+    for p in 0u32..16u32 {
+        frames.push(AnimatedFrame {
+            delay_ms: 110u32,
+            pixels: generate_cloud_frame(THUMB_FALLBACK_W, THUMB_FALLBACK_H, accent_rgb, p, dark)
+        })
+    }
+    GifBank {
+        track_id: track_id.clone(),
+        width: THUMB_FALLBACK_W,
+        height: THUMB_FALLBACK_H,
+        from_gif_file: false,
+        frames: move frames,
+        frame_ix: 0u64,
+        last_step_ns: 0u64,
+        gpu_dirty: true
+    }
+}
+
+/// Decodes a multi-frame GIF byte buffer into RGBA frames using Blood's pure `pkg/image` `GifReader`.
+pub fn decode_gif_bank_bytes(track_id: str, raw: [u8]) -> Option<GifBank> fails { image.Error } {
+    let reader = image.gif_open(raw, image.Caps.default())?
+    let frames: Vec<AnimatedFrame> = []
+    let w: u32 = 0u32
+    let h: u32 = 0u32
+
+    while frames.len() < MAX_GIF_FRAMES {
+        let .Some(gf) = image.gif_next(raw, mut reader)? else { break }
+        let frame_view = reader.frame()
+        if frame_view.w == 0u32 || frame_view.h == 0u32 { continue }
+        w = frame_view.w
+        h = frame_view.h
+        let delay = if gf.delay_ms < 45u32 {
+            95u32
+        } else if gf.delay_ms > 400u32 {
+            400u32
+        } else {
+            gf.delay_ms
+        }
+        let px_copy: Vec<u8> = Vec.filled(frame_view.pixels.len(), 0u8)
+        for i in 0u64..frame_view.pixels.len() {
+            px_copy[i] = frame_view.pixels[i]
+        }
+        frames.push(AnimatedFrame { delay_ms: delay, pixels: move px_copy })
+    }
+
+    if frames.len() == 0u64 || w == 0u32 || h == 0u32 {
+        return .None
+    }
+
+    .Some(GifBank {
+        track_id: track_id.clone(),
+        width: w,
+        height: h,
+        from_gif_file: true,
+        frames: move frames,
+        frame_ix: 0u64,
+        last_step_ns: 0u64,
+        gpu_dirty: true
+    })
+}
+
+pub fn load_track_gif_bank(track_id: str, gif_path: str, accent_rgb: u32, dark: bool) -> GifBank needs { std.sys.Fs } {
+    if !gif_path.is_empty() && (std.sys.Fs.exists(gif_path) ?? false) {
+        let decoded = try {
+            let bytes = std.sys.Fs.read(gif_path)?
+            if bytes.len() > 16u64 {
+                decode_gif_bank_bytes(track_id, bytes.view_of())?
+            } else {
+                Option<GifBank>.None
+            }
+        } catch {
+            std.sys.IoError { .. } => Option<GifBank>.None
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => Option<GifBank>.None
+        }
+        if decoded is .Some(bank) {
+            return bank
+        }
+    }
+    build_procedural_cloud_bank(track_id, accent_rgb, dark)
+}
+
+/// Advances the active frame when its delay has elapsed. Returns true if the GPU texture should re-upload.
+pub fn advance_gif_bank(mut bank: GifBank, now_ns: u64, playing: bool) -> bool {
+    if bank.frames.len() <= 1u64 {
+        return bank.gpu_dirty
+    }
+    if !playing {
+        return bank.gpu_dirty
+    }
+    if bank.last_step_ns == 0u64 {
+        bank.last_step_ns = now_ns
+        return bank.gpu_dirty
+    }
+    let delay_ns = bank.frames[bank.frame_ix].delay_ms.to_u64() * 1_000_000u64
+    if now_ns >= bank.last_step_ns + delay_ns {
+        bank.frame_ix = (bank.frame_ix + 1u64) % bank.frames.len()
+        bank.last_step_ns = now_ns
+        bank.gpu_dirty = true
+        return true
+    }
+    bank.gpu_dirty
+}

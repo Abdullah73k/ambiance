@@ -1,0 +1,163 @@
+namespace ambiance
+
+pub fn glass_card<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: UiPalette,
+    pad: ui.Insets,
+    gap: f32,
+    body: |mut ui.View<Msg>| -> ()
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.surface)
+        border_w: 1.0
+        border: .Some(p.border)
+        radius: 16.0
+        corners: .Rounded
+        pad
+        glass: .Surface
+        glass_rim: .Some(calm_glass_rim(p))
+    })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap, style: st }, body)
+}
+
+pub fn whisper_pill<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    active: bool,
+    p: UiPalette,
+    move msg: Msg
+) {
+    let bg = if active { p.pill_active } else { p.pill_bg }
+    let hover = if active { p.pill_active } else { p.surface_hover }
+    let ink = if active { p.text } else { p.muted }
+    let rim = if active { p.accent_rim } else { p.border_soft }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        hover_bg: .Some(hover)
+        pressed_bg: .Some(p.surface_pressed)
+        border_w: 1.0
+        border: .Some(rim)
+        color: .Some(ink)
+        radius: 999.0
+        corners: .Capsule
+        pad: ui.Insets.xy(10.0, 5.0)
+        font: ui.Font.sized(11.5, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+pub fn symbol_circle_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    symbol: str,
+    size_pt: f32,
+    icon_pt: f32,
+    primary: bool,
+    p: UiPalette,
+    move msg: Msg
+) {
+    let bg = if primary { p.primary_bg } else { p.pill_bg }
+    let hover = if primary { p.primary_hover } else { p.surface_hover }
+    let pressed = if primary { p.primary_pressed } else { p.surface_pressed }
+    let ink = if primary { p.primary_ink } else { p.icon }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        hover_bg: .Some(hover)
+        pressed_bg: .Some(pressed)
+        border_w: if primary { 0.0 } else { 1.0 }
+        border: if primary { .None } else { .Some(p.border_soft) }
+        radius: size_pt * 0.5
+        corners: .Circle
+        glass: if primary { .Pill } else { .Flat }
+    })
+    v.row(key, ui.Box {
+        w: .Fixed { pt: size_pt },
+        h: .Fixed { pt: size_pt },
+        align: .Center,
+        justify: .Center,
+        style: st
+    }) { mut v =>
+        v.on_click(move msg)
+        v.system_symbol("ic", symbol, icon_pt + 4.0, icon_pt, 1u8, ui.IconTint.Color { color: ink })
+    }
+}
+
+pub fn mist_breathing_ribbon<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    rms: f32,
+    phase: u64,
+    playing: bool,
+    p: UiPalette
+) {
+    let bar_count: u64 = 16u64
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, gap: 5.0, align: .Center, justify: .Center }) { mut v =>
+        for i in 0u64..bar_count {
+            let fi = i.to_f32()
+            let center_dist = (fi - 7.5) / 7.5
+            let envelope = 1.0 - center_dist * center_dist * 0.62
+            let wave = if playing {
+                let t = (phase.to_f32() * 0.35 + fi * 0.68)
+                let turns = t / 6.2831853
+                let frac = turns - turns.to_i64().to_f32()
+                let u = if frac < 0.0 { frac + 1.0 } else { frac }
+                let tri = if u < 0.5 { u * 2.0 } else { (1.0 - u) * 2.0 }
+                0.35 + 0.65 * tri
+            } else {
+                0.22
+            }
+            let energy = if playing { 0.32 + rms * 0.95 } else { 0.16 }
+            let h_pt = 4.0 + envelope * wave * energy * 16.0
+            let clamped_h = if h_pt < 4.0 { 4.0 } else if h_pt > 20.0 { 20.0 } else { h_pt }
+            let alpha = if playing { 0.35 + envelope * 0.52 } else { 0.22 }
+            let bar_st = v.style(ui.Style {
+                bg: .Some(p.accent.with_alpha(alpha))
+                radius: 3.0
+                corners: .Capsule
+            })
+            v.rect("b${i}", ui.Box { w: .Fixed { pt: 4.0 }, h: .Fixed { pt: clamped_h }, style: bar_st })
+        }
+    }
+}
+
+pub fn soft_switch<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    checked: bool,
+    p: UiPalette,
+    move msg: Msg
+) {
+    let track_bg = if checked { p.accent } else { p.pill_bg }
+    let knob_bg = ui.Color.from_rgb(0xffffffu32, 0.96)
+    let track_st = v.style(ui.Style {
+        bg: .Some(track_bg)
+        border_w: 1.0
+        border: .Some(if checked { p.accent_rim } else { p.border })
+        radius: 11.0
+        corners: .Capsule
+        pad: ui.Insets.xy(2.0, 2.0)
+    })
+    let knob_st = v.style(ui.Style {
+        bg: .Some(knob_bg)
+        radius: 8.0
+        corners: .Circle
+    })
+    let justify: ui.Justify = if checked { .End } else { .Start }
+    v.row(key, ui.Box {
+        w: .Fixed { pt: 38.0 },
+        h: .Fixed { pt: 22.0 },
+        align: .Center,
+        justify,
+        style: track_st
+    }) { mut v =>
+        v.on_click(move msg)
+        v.rect("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob_st })
+    }
+}
+
+pub fn card_divider<Msg>(mut v: ui.View<Msg>, key: str, p: UiPalette) {
+    let st = v.style(ui.Style { bg: .Some(p.divider) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+}

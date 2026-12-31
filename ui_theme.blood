@@ -1,0 +1,148 @@
+namespace ambiance
+
+pub struct UiPalette {
+    pub dark: bool
+
+    // Atmospheric translucent glass layers
+    pub backdrop: ui.Color
+    pub surface: ui.Color
+    pub surface_hover: ui.Color
+    pub surface_pressed: ui.Color
+    pub surface_subtle: ui.Color
+    pub pill_bg: ui.Color
+    pub pill_active: ui.Color
+
+    // Whisper hairline borders & dividers
+    pub border: ui.Color
+    pub border_soft: ui.Color
+    pub divider: ui.Color
+
+    // Serene typography & icons
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub subtle: ui.Color
+    pub icon: ui.Color
+    pub icon_muted: ui.Color
+
+    // Track-harmonized muted mist accent
+    pub accent: ui.Color
+    pub accent_soft: ui.Color
+    pub accent_rim: ui.Color
+    pub accent_ink: ui.Color
+
+    // Primary transport glass pill
+    pub primary_bg: ui.Color
+    pub primary_hover: ui.Color
+    pub primary_pressed: ui.Color
+    pub primary_ink: ui.Color
+}
+
+pub fn tokens_theme(mode: ThemeMode) -> ui.tokens.Theme {
+    match mode {
+        .Dark => ui.tokens.Theme.Dark
+        .Light => ui.tokens.Theme.Light
+    }
+}
+
+pub fn ui_palette(mode: ThemeMode, glass_pct: i32, accent_rgb: u32, headless: bool) -> UiPalette {
+    let g = clamp_glass_pct(glass_pct).to_f32() / 100.0
+    let accent = ui.Color.from_rgb(accent_rgb, 1.0)
+    match mode {
+        .Dark => {
+            // Translucent deep twilight mist over native macOS Liquid Glass
+            let bg_alpha = if headless { 0.98 } else { 0.62 + g * 0.28 }
+            let surf_alpha = if headless { 0.72 } else { 0.36 + g * 0.18 }
+            let mist_base = ui.Color.from_rgb(0x0d121au32, bg_alpha)
+            let mist_tint = ui.Color.mix_srgb(mist_base, accent.with_alpha(bg_alpha), 0.06)
+            UiPalette {
+                dark: true,
+                backdrop: mist_tint,
+                surface: ui.Color.from_rgb(0x161d28u32, surf_alpha),
+                surface_hover: ui.Color.from_rgb(0x1f2837u32, surf_alpha + 0.14),
+                surface_pressed: ui.Color.from_rgb(0x273245u32, surf_alpha + 0.22),
+                surface_subtle: ui.Color.from_rgb(0x111722u32, surf_alpha * 0.90),
+                pill_bg: ui.Color.from_rgb(0xe8f0fau32, 0.07),
+                pill_active: accent.with_alpha(0.22),
+                border: ui.Color.from_rgb(0xe6effau32, 0.11),
+                border_soft: ui.Color.from_rgb(0xe6effau32, 0.07),
+                divider: ui.Color.from_rgb(0xe6effau32, 0.07),
+                text: ui.Color.from_rgb(0xf1f5fau32, 0.96),
+                muted: ui.Color.from_rgb(0x9eabbeu32, 0.90),
+                subtle: ui.Color.from_rgb(0x78879cu32, 0.86),
+                icon: ui.Color.from_rgb(0xe6edf6u32, 0.94),
+                icon_muted: ui.Color.from_rgb(0x8e9cb0u32, 0.86),
+                accent,
+                accent_soft: accent.with_alpha(0.16),
+                accent_rim: accent.with_alpha(0.40),
+                accent_ink: ui.Color.mix_srgb(accent, ui.Color.from_rgb(0xffffffu32, 1.0), 0.42),
+                primary_bg: ui.Color.mix_srgb(accent, ui.Color.from_rgb(0xf6f8fcu32, 1.0), 0.70).with_alpha(0.95),
+                primary_hover: ui.Color.from_rgb(0xffffffu32, 0.98),
+                primary_pressed: ui.Color.from_rgb(0xdbe4efu32, 0.92),
+                primary_ink: ui.Color.from_rgb(0x0d121au32, 1.0)
+            }
+        }
+        .Light => {
+            // Soft milky cumulus cloud glass
+            let bg_alpha = if headless { 0.98 } else { 0.66 + g * 0.26 }
+            let surf_alpha = if headless { 0.86 } else { 0.54 + g * 0.24 }
+            let cloud_base = ui.Color.from_rgb(0xf1f5fau32, bg_alpha)
+            let cloud_tint = ui.Color.mix_srgb(cloud_base, accent.with_alpha(bg_alpha), 0.05)
+            let dark_accent = ui.Color.mix_srgb(accent, ui.Color.from_rgb(0x1b2430u32, 1.0), 0.46)
+            UiPalette {
+                dark: false,
+                backdrop: cloud_tint,
+                surface: ui.Color.from_rgb(0xffffffu32, surf_alpha),
+                surface_hover: ui.Color.from_rgb(0xffffffu32, surf_alpha + 0.12),
+                surface_pressed: ui.Color.from_rgb(0xe6edf5u32, surf_alpha + 0.14),
+                surface_subtle: ui.Color.from_rgb(0xe7eef6u32, surf_alpha * 0.85),
+                pill_bg: ui.Color.from_rgb(0x182230u32, 0.09),
+                pill_active: dark_accent.with_alpha(0.16),
+                border: ui.Color.from_rgb(0x182230u32, 0.11),
+                border_soft: ui.Color.from_rgb(0x182230u32, 0.08),
+                divider: ui.Color.from_rgb(0x182230u32, 0.08),
+                text: ui.Color.from_rgb(0x141b25u32, 0.96),
+                muted: ui.Color.from_rgb(0x475567u32, 0.92),
+                subtle: ui.Color.from_rgb(0x617083u32, 0.88),
+                icon: ui.Color.from_rgb(0x1e2938u32, 0.94),
+                icon_muted: ui.Color.from_rgb(0x556375u32, 0.88),
+                accent: dark_accent,
+                accent_soft: dark_accent.with_alpha(0.14),
+                accent_rim: dark_accent.with_alpha(0.36),
+                accent_ink: dark_accent,
+                primary_bg: ui.Color.from_rgb(0x182230u32, 0.92),
+                primary_hover: ui.Color.from_rgb(0x253245u32, 0.96),
+                primary_pressed: ui.Color.from_rgb(0x0f1620u32, 1.0),
+                primary_ink: ui.Color.from_rgb(0xf7f9fcu32, 1.0)
+            }
+        }
+    }
+}
+
+pub fn build_glass_knobs(mode: ThemeMode, glass_pct: i32, accent_rgb: u32) -> ui.GlassKnobs {
+    let g = clamp_glass_pct(glass_pct).to_f32() / 100.0
+    let appearance: ui.GlassAppearance = match mode {
+        .Dark => .Dark
+        .Light => .Light
+    }
+    ui.GlassKnobs {
+        glass_opacity: 0.72 + g * 0.24,
+        frost_opacity: 0.48 + g * 0.34,
+        tint_alpha: if mode == .Dark { 0.12 } else { 0.08 },
+        corner_radius: 22.0,
+        tint_rgb: accent_rgb,
+        style: .Regular,
+        appearance
+    }
+}
+
+pub fn calm_glass_rim(p: UiPalette) -> ui.GlassRim {
+    ui.GlassRim {
+        width: 0.75,
+        glow_spread: 6.0,
+        glow: if p.dark { 0.14 } else { 0.08 },
+        prism: 0.06,
+        sheen: if p.dark { 0.42 } else { 0.55 },
+        corner: 0.45,
+        wash: if p.dark { 0.05 } else { 0.08 }
+    }
+}
