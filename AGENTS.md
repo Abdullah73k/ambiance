@@ -1,6 +1,6 @@
 # Ambiance — Agent & Developer Guide
 
-Ambiance is a calm, translucent macOS menu-bar and floating-panel ambient focus player written in **Blood (`v0.0.25`)** with `pkg/ui` (Metal + native macOS Liquid Glass / frosted `NSVisualEffectView`), `pkg/image` (pure-Blood animated GIF decoding), and C17/Objective-C shims (`AVFoundation`, `MediaPlayer`, `AppKit`).
+Ambiance is a calm, translucent macOS menu-bar and floating-panel ambient focus player written in **Blood (`v0.0.28`)** with `pkg/ui` (Metal + native macOS Liquid Glass / frosted `NSVisualEffectView`), `pkg/image` (pure-Blood animated GIF decoding), and C17/Objective-C shims (`AVFoundation`, `MediaPlayer`, `AppKit`).
 
 ## Commands
 
@@ -49,7 +49,7 @@ Always inspect generated screenshots visually and require `lint_findings == 0` u
 - `./scripts/check` fails automatically if any personal home path appears in source or docs.
 - Use `--demo` for all screenshots, CI checks, and automated tests so live user preferences and audio hardware are never touched.
 
-## Writing Blood (`v0.0.25`)
+## Writing Blood (`v0.0.28`)
 
 - Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide ui` for `pkg/ui`.
 - Keep pure domain logic (catalog, queue, focus timer, theme math, GIF animation timing) free of `needs`; isolate FFI capabilities behind `extern service` (`BufSys`, `WakeSys`, `AudioSys`, `PlatformSys`, `CtlSys`, `UpdaterSys`).

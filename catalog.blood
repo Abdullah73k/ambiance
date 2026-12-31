@@ -1,0 +1,337 @@
+namespace ambiance
+
+/// Canonical 10-track scientifically-backed focus audio catalog compiled into the binary.
+pub fn builtin_catalog() -> Vec<TrackMeta> {
+    [
+        TrackMeta {
+            id: "elysium",
+            title: "Elysium",
+            subtitle: "Warm Ethereal Legato Ambient",
+            artist: "Eternal Depth",
+            category: "ambient",
+            youtube_id: "9p5Tokd-93k",
+            youtube_url: "https://www.youtube.com/watch?v=9p5Tokd-93k",
+            mechanism: "Zero-vocal legato synth pads with minimal fluctuation strength to curb mind-wandering without phonological load.",
+            citations: "Kiss & Linnell (2021); Schlittmeier & Hellbrück (2009); Scarratt et al. (2023)",
+            listening_level: "45-60 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#c8a97e",
+            audio_start_sec: 90i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 180i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "syndicate",
+            title: "Syndicate",
+            subtitle: "Dark Low-Pass Focus Drone",
+            artist: "Quiet Dystopia",
+            category: "ambient",
+            youtube_id: "TE_vNVcpSQE",
+            youtube_url: "https://www.youtube.com/watch?v=TE_vNVcpSQE",
+            mechanism: "Low spectral centroid dark ambient drone with subdued transients for late-night analytical deep work.",
+            citations: "Schlittmeier et al. (2012); Thompson, Schellenberg & Letnic (2012)",
+            listening_level: "45-60 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#7299a8",
+            audio_start_sec: 120i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 240i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "folding-space",
+            title: "Folding Space",
+            subtitle: "Generative Modular Ambient",
+            artist: "State Azure",
+            category: "ambient",
+            youtube_id: "6JeZR13dLLI",
+            youtube_url: "https://www.youtube.com/watch?v=6JeZR13dLLI",
+            mechanism: "Unattended 4-voice Eurorack generative harmony minimizing changing-state load and loop fatigue across long blocks.",
+            citations: "Eno (1978); Jones & Macken (1993); Gonzalez & Aiello (2019)",
+            listening_level: "45-60 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#8e8cc7",
+            audio_start_sec: 180i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 300i64,
+            gif_crop: "iw:ih*0.76:0:ih*0.12"
+        },
+        TrackMeta {
+            id: "kyoto-beta-am",
+            title: "Kyoto · 16 Hz Beta",
+            subtitle: "Rapid Beta Amplitude Modulation",
+            artist: "Brain.fm",
+            category: "neuro",
+            youtube_id: "L9iFUdkIkBE",
+            youtube_url: "https://www.youtube.com/watch?v=L9iFUdkIkBE",
+            mechanism: "Rapid ~16 Hz beta amplitude modulation and salience reduction driving frontocentral phase-locking for sustained vigilance.",
+            citations: "Woods et al. (2024, Nature Comm. Bio.); Beauchene et al. (2016)",
+            listening_level: "50-65 dBA",
+            headphones_note: "Both (headphones enhance spatialization)",
+            accent_hex: "#9aa7db",
+            audio_start_sec: 60i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 120i64,
+            gif_crop: "iw*0.86:ih*0.74:iw*0.07:ih*0.18"
+        },
+        TrackMeta {
+            id: "gamma-space-40hz",
+            title: "40 Hz Gamma Space",
+            subtitle: "Physical 40 Hz AM Space Drone",
+            artist: "Jason Lewis - Mind Amend",
+            category: "neuro",
+            youtube_id: "iKReG59Lcq4",
+            youtube_url: "https://www.youtube.com/watch?v=iKReG59Lcq4",
+            mechanism: "Physical 40 Hz isochronic AM with 39.5-40.5 Hz anti-habituation jitter eliciting strong cortical 40 Hz ASSR.",
+            citations: "Orozco Perez et al. (2020, eNeuro); Colzato et al. (2017); Jirakittayakorn (2017)",
+            listening_level: "50-62 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#ab95cc",
+            audio_start_sec: 120i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 240i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "endel-focus",
+            title: "Endel Focus",
+            subtitle: "Algorithmic Predictive Soundscape",
+            artist: "Endel",
+            category: "neuro",
+            youtube_id: "ig-MYPvatoM",
+            youtube_url: "https://www.youtube.com/watch?v=ig-MYPvatoM",
+            mechanism: "Low-salience predictive soundscape validated with portable EEG to elevate sustained focus over silence.",
+            citations: "Haruvi et al. (2022, Frontiers); Large & Jones (1999); Schroeder & Lakatos (2009)",
+            listening_level: "45-60 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#b0bfd1",
+            audio_start_sec: 90i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 180i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "woods-rain",
+            title: "Woods Rain",
+            subtitle: "Steady Forest Rainfall Masking",
+            artist: "Relaxing White Noise",
+            category: "biophilic",
+            youtube_id: "9oc8Fa7tb8c",
+            youtube_url: "https://www.youtube.com/watch?v=9oc8Fa7tb8c",
+            mechanism: "Unbroken broadband rainfall without thunder or birdsong to pull speech intelligibility below STI 0.20.",
+            citations: "Hongisto (2005, ISO 3382-3); Gould van Praag et al. (2017); Alvarsson (2010)",
+            listening_level: "45-62 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#7ca996",
+            audio_start_sec: 180i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 240i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "forest-stream",
+            title: "Forest Stream",
+            subtitle: "Bird-Free Mountain Water",
+            artist: "TheSilentWatcher",
+            category: "biophilic",
+            youtube_id: "1t7g690boao",
+            youtube_url: "https://www.youtube.com/watch?v=1t7g690boao",
+            mechanism: "Continuous flowing mountain water combining speech masking with Attention Restoration Theory soft fascination.",
+            citations: "DeLoach, Carter & Braasch (2015, JASA); Van Hedger et al. (2019, PBR)",
+            listening_level: "45-52 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#78aeb5",
+            audio_start_sec: 120i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 240i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "brown-noise",
+            title: "Smoothed Brown Noise",
+            subtitle: "1/f² Comfort Masking (-6 dB/oct)",
+            artist: "ADHD Focus Club",
+            category: "spectral",
+            youtube_id: "H1HtZ8GExBQ",
+            youtube_url: "https://www.youtube.com/watch?v=H1HtZ8GExBQ",
+            mechanism: "Low-frequency-weighted -6 dB/octave roll-off sitting squarely in the empirical comfort masking sweet spot.",
+            citations: "Hongisto, Oliva & Rekola (2015, JASA); Gover & Bradley (2004)",
+            listening_level: "50-62 dBA",
+            headphones_note: "Speakers or headphones",
+            accent_hex: "#b7a38c",
+            audio_start_sec: 180i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 300i64,
+            gif_crop: ""
+        },
+        TrackMeta {
+            id: "pink-noise",
+            title: "Pink Noise",
+            subtitle: "1/f Stochastic Resonance (-3 dB/oct)",
+            artist: "Relaxing White Noise",
+            category: "spectral",
+            youtube_id: "FgNusrOh_i4",
+            youtube_url: "https://www.youtube.com/watch?v=FgNusrOh_i4",
+            mechanism: "Equal-energy-per-octave pink noise providing clinically evidenced stochastic resonance and crisp speech masking.",
+            citations: "Nigg et al. (2024, JAACAP); Söderlund et al. (2010); Angwin et al. (2017)",
+            listening_level: "50-68 dBA",
+            headphones_note: "Headphones recommended for SR",
+            accent_hex: "#b89bb5",
+            audio_start_sec: 180i64,
+            audio_duration_sec: 360i64,
+            gif_start_sec: 300i64,
+            gif_crop: ""
+        }
+    ]
+}
+
+pub fn clone_track(t: TrackMeta) -> TrackMeta {
+    TrackMeta {
+        id: t.id.clone(),
+        title: t.title.clone(),
+        subtitle: t.subtitle.clone(),
+        artist: t.artist.clone(),
+        category: t.category.clone(),
+        youtube_id: t.youtube_id.clone(),
+        youtube_url: t.youtube_url.clone(),
+        mechanism: t.mechanism.clone(),
+        citations: t.citations.clone(),
+        listening_level: t.listening_level.clone(),
+        headphones_note: t.headphones_note.clone(),
+        accent_hex: t.accent_hex.clone(),
+        audio_start_sec: t.audio_start_sec,
+        audio_duration_sec: t.audio_duration_sec,
+        gif_start_sec: t.gif_start_sec,
+        gif_crop: t.gif_crop.clone()
+    }
+}
+
+pub fn parse_catalog_json(raw: str) -> Vec<TrackMeta> {
+    let parsed = std.json.decode<CatalogFile>(raw) catch {
+        std.json.Bad { .. } => return builtin_catalog()
+    }
+    if parsed.tracks.len() == 0u64 {
+        return builtin_catalog()
+    }
+    parsed.tracks
+}
+
+pub fn filter_track_indices(tracks: Vec<TrackMeta>, cat: TrackCategory, query: str) -> Vec<u64> {
+    let q = ascii_lower(query.trim())
+    let out: Vec<u64> = []
+    for i in 0u64..tracks.len() {
+        let t = tracks[i]
+        let cat_ok = match cat {
+            .All => true
+            _ => category_from_str(t.category) == cat
+        }
+        if !cat_ok { continue }
+        if q.is_empty() {
+            out.push(i)
+            continue
+        }
+        let hay = ascii_lower("${t.id} ${t.title} ${t.subtitle} ${t.artist} ${t.mechanism} ${t.citations}")
+        if hay.contains(q) {
+            out.push(i)
+        }
+    }
+    out
+}
+
+priv fn parse_u64_strict(s: str) -> Option<u64> {
+    if s.is_empty() { return .None }
+    let acc: u64 = 0u64
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return .None }
+        acc = acc * 10u64 + (b - '0').to_u64()
+    }
+    .Some(acc)
+}
+
+/// Finds a track index by exact `id`, `youtube_id`, 0-based index, or case-insensitive title/id substring.
+pub fn find_track_index(tracks: Vec<TrackMeta>, key: str) -> Option<u64> {
+    let needle = ascii_lower(key.trim())
+    if needle.is_empty() { return .None }
+
+    // 1. Exact id or youtube_id match
+    for i in 0u64..tracks.len() {
+        if ascii_lower(tracks[i].id) == needle || ascii_lower(tracks[i].youtube_id) == needle {
+            return .Some(i)
+        }
+    }
+    // 2. Numeric index (0-based)
+    if parse_u64_strict(needle) is .Some(ix) && ix < tracks.len() {
+        return .Some(ix)
+    }
+    // 3. Prefix / substring match on title or id
+    for i in 0u64..tracks.len() {
+        if ascii_lower(tracks[i].title).contains(needle) || ascii_lower(tracks[i].id).contains(needle) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn next_track_index(cur: u64, total: u64) -> u64 {
+    if total == 0u64 { return 0u64 }
+    (cur + 1u64) % total
+}
+
+pub fn prev_track_index(cur: u64, total: u64) -> u64 {
+    if total == 0u64 { return 0u64 }
+    if cur == 0u64 { total - 1u64 } else { cur - 1u64 }
+}
+
+pub fn media_search_dirs(bundle_res_dir: str) -> Vec<str> needs { std.sys.Env } {
+    let dirs: Vec<str> = []
+    if std.sys.Env.var("AMBIANCE_MEDIA_DIR") is .Some(env_dir) && !env_dir.is_empty() {
+        dirs.push(move env_dir)
+    }
+    if !bundle_res_dir.is_empty() {
+        dirs.push(std.path.join(bundle_res_dir, "tracks"))
+    }
+    if std.sys.Env.var("XDG_DATA_HOME") is .Some(xdg) && !xdg.is_empty() {
+        dirs.push(std.path.join(xdg, "ambiance/tracks"))
+    }
+    if std.sys.Env.var("HOME") is .Some(home) && !home.is_empty() {
+        dirs.push(std.path.join(home, ".local/share/ambiance/tracks"))
+        dirs.push(std.path.join(home, "Library/Application Support/Ambiance/tracks"))
+    }
+    dirs.push("media/tracks")
+    dirs.push("tracks")
+    dirs
+}
+
+pub fn resolve_track_file(track_id: str, ext: str, bundle_res_dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let dirs = media_search_dirs(bundle_res_dir)
+    let filename = "${track_id}.${ext}"
+    for i in 0u64..dirs.len() {
+        let candidate = std.path.join(dirs[i], filename)
+        if (std.sys.Fs.exists(candidate) ?? false) {
+            return candidate
+        }
+    }
+    ""
+}
+
+pub fn load_catalog(bundle_res_dir: str) -> Vec<TrackMeta> needs { std.sys.Env, std.sys.Fs } {
+    let dirs = media_search_dirs(bundle_res_dir)
+    for i in 0u64..dirs.len() {
+        let candidate = std.path.join(dirs[i], "catalog.json")
+        if (std.sys.Fs.exists(candidate) ?? false) {
+            let parsed = try {
+                let raw = std.sys.Fs.read_text(candidate)?
+                parse_catalog_json(raw)
+            } catch {
+                std.sys.IoError { .. } => builtin_catalog()
+                std.Malformed { .. } => builtin_catalog()
+            }
+            if parsed.len() > 0u64 {
+                return parsed
+            }
+        }
+    }
+    builtin_catalog()
+}

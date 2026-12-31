@@ -1,0 +1,123 @@
+namespace ambiance
+
+test "builtin catalog has 10 unique scientifically backed tracks" {
+    let tracks = builtin_catalog()
+    assert tracks.len() == 10u64
+    assert tracks[0].id == "elysium"
+    assert tracks[0].youtube_id == "9p5Tokd-93k"
+
+    for i in 0u64..tracks.len() {
+        let t = tracks[i]
+        assert !t.id.is_empty()
+        assert !t.title.is_empty()
+        assert !t.artist.is_empty()
+        assert !t.mechanism.is_empty()
+        assert !t.citations.is_empty()
+        assert t.youtube_url.starts_with("https://www.youtube.com/watch?v=")
+        let rgb = parse_hex_rgb(t.accent_hex, 0u32)
+        assert rgb != 0u32
+        for j in (i + 1u64)..tracks.len() {
+            assert t.id != tracks[j].id
+            assert t.youtube_id != tracks[j].youtube_id
+        }
+    }
+}
+
+test "catalog filtering by category and search query" {
+    let tracks = builtin_catalog()
+    let all_ix = filter_track_indices(tracks, .All, "")
+    assert all_ix.len() == 10u64
+
+    let neuro_ix = filter_track_indices(tracks, .Neuro, "")
+    assert neuro_ix.len() == 3u64
+
+    let gamma_ix = filter_track_indices(tracks, .All, "40 Hz")
+    assert gamma_ix.len() == 1u64
+    assert tracks[gamma_ix[0]].id == "gamma-space-40hz"
+
+    let beta_ix = filter_track_indices(tracks, .Neuro, "Woods")
+    assert beta_ix.len() == 1u64
+    assert tracks[beta_ix[0]].id == "kyoto-beta-am"
+}
+
+test "find track index resolves id, youtube id, numeric index, and title" {
+    let tracks = builtin_catalog()
+    assert find_track_index(tracks, "elysium") == .Some(0u64)
+    assert find_track_index(tracks, "9p5Tokd-93k") == .Some(0u64)
+    assert find_track_index(tracks, "9") == .Some(9u64)
+    assert find_track_index(tracks, "pink noise") == .Some(9u64)
+    assert find_track_index(tracks, "nonexistent-track") == .None
+}
+
+test "next and prev track wraparound" {
+    assert next_track_index(9u64, 10u64) == 0u64
+    assert next_track_index(0u64, 10u64) == 1u64
+    assert prev_track_index(0u64, 10u64) == 9u64
+    assert prev_track_index(4u64, 10u64) == 3u64
+    assert next_track_index(0u64, 0u64) == 0u64
+    assert prev_track_index(0u64, 0u64) == 0u64
+}
+
+test "focus timer countdown and completion" {
+    let timer = FocusTimer {}
+    start_focus_timer(mut timer, 25u64)
+    assert timer.active
+    assert timer.remaining_sec == 1500u64
+    assert format_mmss(timer.remaining_sec) == "25:00"
+
+    assert !tick_focus_timer(mut timer, 65u64)
+    assert timer.remaining_sec == 1435u64
+    assert format_mmss(timer.remaining_sec) == "23:55"
+
+    assert tick_focus_timer(mut timer, 2000u64)
+    assert !timer.active
+    assert timer.remaining_sec == 0u64
+    assert timer.completed_sessions == 1u64
+
+    stop_focus_timer(mut timer)
+    assert timer.remaining_sec == 1500u64
+}
+
+test "prefs normalization and favorites toggle" {
+    let raw = Prefs {
+        theme: "cloud",
+        volume_pct: 140i32,
+        crossfade_ms: -200i32,
+        glass_opacity_pct: 5i32,
+        active_track_id: "   ",
+        category_filter: "nature",
+        timer_preset_min: 999i32,
+        repeat_mode: "all"
+    }
+    let norm = normalize_prefs(raw)
+    assert norm.theme == "light"
+    assert norm.volume_pct == 100i32
+    assert norm.crossfade_ms == 0i32
+    assert norm.glass_opacity_pct == 20i32
+    assert norm.active_track_id == "elysium"
+    assert norm.category_filter == "biophilic"
+    assert norm.timer_preset_min == 180i32
+    assert norm.repeat_mode == "loop_all"
+
+    assert !is_favorite(norm, "elysium")
+    assert toggle_favorite(mut norm, "elysium")
+    assert is_favorite(norm, "elysium")
+    assert !toggle_favorite(mut norm, "elysium")
+    assert !is_favorite(norm, "elysium")
+}
+
+test "catalog json parsing falls back gracefully on bad input" {
+    let fallback = parse_catalog_json("{not valid json")
+    assert fallback.len() == 10u64
+
+    let raw_good = std.json.encode<CatalogFile>(CatalogFile { version: 1i32, tracks: builtin_catalog() })
+    let decoded = parse_catalog_json(raw_good)
+    assert decoded.len() == 10u64
+    assert decoded[3].id == "kyoto-beta-am"
+}
+
+test "hex rgb parser handles valid and malformed values" {
+    assert parse_hex_rgb("#c8a97e", 0x112233u32) == 0xc8a97eu32
+    assert parse_hex_rgb("7299A8", 0x112233u32) == 0x7299a8u32
+    assert parse_hex_rgb("#xyz", 0x112233u32) == 0x112233u32
+}
