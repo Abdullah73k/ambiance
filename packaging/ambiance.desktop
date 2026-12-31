@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Ambiance
+Comment=Calm, scientifically-backed focus audio player
+Exec=ambiance
+Icon=ambiance
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Utility;
+Keywords=ambient;focus;music;noise;pomodoro;

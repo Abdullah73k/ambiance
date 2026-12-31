@@ -1,9 +1,9 @@
 namespace ambiance
 
-pub const PANEL_W: f32 = 384.0
-pub const PANEL_H: f32 = 576.0
-pub const THUMB_DISPLAY_W: f32 = 352.0
-pub const THUMB_DISPLAY_H: f32 = 198.0
+pub const PANEL_W: f32 = 404.0
+pub const PANEL_H: f32 = 590.0
+pub const THUMB_DISPLAY_W: f32 = 372.0
+pub const THUMB_DISPLAY_H: f32 = 209.0
 
 @derive(Copy, Eq, Show)
 pub enum WinId {
