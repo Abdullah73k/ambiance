@@ -1,0 +1,507 @@
+namespace ambiance
+
+pub const PANEL_W: f32 = 384.0
+pub const PANEL_H: f32 = 576.0
+pub const THUMB_DISPLAY_W: f32 = 352.0
+pub const THUMB_DISPLAY_H: f32 = 198.0
+
+@derive(Copy, Eq, Show)
+pub enum WinId {
+    Main
+}
+
+pub enum AppMsg {
+    SelectTab(AppTab)
+    SelectTrack(u64)
+    TogglePlay
+    NextTrack
+    PrevTrack
+    SetVolume(i32)
+    ToggleMute
+    ToggleRepeat
+    ToggleFavorite(str)
+    SetCategory(TrackCategory)
+    StartTimer(u64)
+    StopTimer
+    SetTheme(ThemeMode)
+    ToggleTheme
+    SetGlassPct(i32)
+    SetCrossfadeMs(i32)
+    ToggleDockIcon
+    ToggleLaunchAtLogin
+    ToggleFadeOnTimer
+    OpenActiveYouTube
+    CheckUpdates
+    HidePanel
+    BgWake
+    Tick
+    Quit
+}
+
+pub struct AppState {
+    pub prefs: Prefs = Prefs {}
+    pub tracks: Vec<TrackMeta> = []
+    pub active_index: u64 = 0u64
+    pub tab: AppTab = .Player
+    pub theme: ThemeMode = .Dark
+    pub category: TrackCategory = .All
+    pub playing: bool = false
+    pub muted: bool = false
+    pub prev_volume_pct: i32 = 68i32
+    pub audio_rms: f32 = 0.0
+    pub audio_pos_sec: u64 = 0u64
+    pub timer: FocusTimer = FocusTimer {}
+    pub panel_visible: bool = true
+    pub panel_origin_x: f32 = 0.0
+    pub panel_origin_y: f32 = 0.0
+    pub has_panel_origin: bool = false
+    pub demo_mode: bool = false
+    pub headless_mode: bool = false
+    pub qa_instant_motion: bool = false
+    pub wake_fd: i32 = -1i32
+    pub bundle_res_dir: str = ""
+    pub ctl_socket_path: str = ""
+    pub thumb_id: ui.ImageId = ui.ImageId.none()
+    pub gif_bank: GifBank = GifBank {}
+    pub anim_phase: u64 = 0u64
+    pub last_timer_tick_ns: u64 = 0u64
+    pub diag_start_ns: u64 = 0u64
+    pub diag_seq: u64 = 0u64
+    pub diag_logs: Vec<DiagLogEntry> = []
+    pub toast_text: str = ""
+    pub toast_until_ns: u64 = 0u64
+    pub upd_state: i32 = UPD_IDLE
+    pub upd_version: str = APP_VERSION
+    pub upd_message: str = "Ambiance v0.1.0"
+    pub dirty_prefs: bool = false
+    pub pending_audio_switch: bool = false
+    pub pending_gif_reload: bool = true
+    pub pending_glass_sync: bool = true
+    pub pending_open_url: str = ""
+    pub pending_check_updates: bool = false
+    pub pending_dock_sync: bool = false
+    pub pending_login_sync: bool = false
+    pub ctl_quit_requested: bool = false
+}
+
+pub fn active_track(s: AppState) -> TrackMeta {
+    if s.tracks.len() == 0u64 {
+        return TrackMeta {
+            id: "elysium",
+            title: "Elysium",
+            subtitle: "Warm Ethereal Legato Ambient",
+            artist: "Eternal Depth",
+            category: "ambient",
+            accent_hex: "#c8a97e"
+        }
+    }
+    let ix = if s.active_index < s.tracks.len() { s.active_index } else { 0u64 }
+    clone_track(s.tracks[ix])
+}
+
+priv fn draw_header(s: AppState, p: UiPalette, mut v: ui.View<AppMsg>) {
+    v.row("hdr", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.row("brand", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            let cloud_sym = if s.playing { "cloud.fill" } else { "cloud" }
+            v.system_symbol("logo", cloud_sym, 16.0, 13.0, 1u8, ui.IconTint.Color { color: p.accent_ink })
+            let name_st = v.style(ui.Style {
+                font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD)
+                color: .Some(p.text)
+            })
+            v.text("name", "Ambiance", name_st)
+        }
+
+        v.row("nav", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            whisper_pill(mut v, "tab_player", "Play", s.tab == .Player, p, .SelectTab(.Player))
+            whisper_pill(mut v, "tab_library", "Tracks", s.tab == .Library, p, .SelectTab(.Library))
+            whisper_pill(mut v, "tab_science", "Science", s.tab == .Science, p, .SelectTab(.Science))
+            whisper_pill(mut v, "tab_settings", "Prefs", s.tab == .Settings, p, .SelectTab(.Settings))
+        }
+
+        let theme_sym = if s.theme == .Dark { "sun.max" } else { "moon.stars" }
+        symbol_circle_button(mut v, "theme_btn", theme_sym, 26.0, 11.5, false, p, .ToggleTheme)
+    }
+}
+
+priv fn draw_player_view(s: AppState, track: TrackMeta, p: UiPalette, mut v: ui.View<AppMsg>) {
+    // 1. Moving Thumbnail GIF Card (16:9 serene frame with subtle glass rim)
+    let frame_st = v.style(ui.Style {
+        bg: .Some(p.surface_subtle)
+        border_w: 1.0
+        border: .Some(p.border)
+        radius: 16.0
+        corners: .Rounded
+        clip_children: true
+    })
+    v.col("thumb_card", ui.Box {
+        w: .Fixed { pt: THUMB_DISPLAY_W },
+        h: .Fixed { pt: THUMB_DISPLAY_H },
+        style: frame_st
+    }) { mut v =>
+        if !s.thumb_id.is_none() {
+            v.image("thumb_gif", ui.Size { w: THUMB_DISPLAY_W, h: THUMB_DISPLAY_H }, s.thumb_id)
+        } else {
+            let ph_st = v.style(ui.Style {
+                bg: .Some(p.accent_soft)
+                color: .Some(p.muted)
+                font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+            })
+            v.row("thumb_ph", ui.Box {
+                w: .Fill,
+                h: .Fill,
+                align: .Center,
+                justify: .Center,
+                style: ph_st
+            }) { mut v =>
+                v.text("ph_txt", track.subtitle, ph_st)
+            }
+        }
+    }
+
+    // 2. Track Identity + Category Whisper Badge + Favorite Heart
+    v.row("track_hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.col("track_meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let title_st = v.style(ui.Style {
+                font: ui.Font.sized(17.5, ui.FACE_SEMIBOLD)
+                color: .Some(p.text)
+            })
+            let sub_st = v.style(ui.Style {
+                font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+                color: .Some(p.muted)
+            })
+            v.text("t_title", track.title, title_st)
+            v.text("t_sub", "${track.artist} · ${track.subtitle}", sub_st)
+        }
+        let fav = is_favorite(s.prefs, track.id)
+        let fav_sym = if fav { "heart.fill" } else { "heart" }
+        symbol_circle_button(mut v, "fav_btn", fav_sym, 30.0, 12.5, false, p, .ToggleFavorite(track.id.clone()))
+    }
+
+    // 3. Breathing Atmospheric Mist Ribbon + Status Whisper Line
+    glass_card(mut v, "mist_card", p, ui.Insets.xy(14.0, 10.0), 6.0) { mut v =>
+        mist_breathing_ribbon(mut v, "wave", s.audio_rms, s.anim_phase, s.playing, p)
+        v.row("wave_meta", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            let cat_lbl = category_label(category_from_str(track.category))
+            let status_txt = if s.playing {
+                "${cat_lbl} · Playing · ${format_mmss(s.audio_pos_sec)}"
+            } else {
+                "${cat_lbl} · Ready · Seamless loop"
+            }
+            let meta_st = v.style(ui.Style {
+                font: ui.Font.sized(11.0, ui.FACE_REGULAR)
+                color: .Some(p.subtle)
+            })
+            v.text("w_left", status_txt, meta_st)
+            v.text("w_right", track.listening_level, meta_st)
+        }
+    }
+
+    // 4. Minimal Centered Transport Controls
+    v.row("transport", ui.Box { w: .Fill, h: .Hug, gap: 18.0, align: .Center, justify: .Center }) { mut v =>
+        let rep = repeat_from_str(s.prefs.repeat_mode)
+        let rep_sym = if rep == .LoopOne { "repeat.1" } else { "repeat" }
+        symbol_circle_button(mut v, "rep_btn", rep_sym, 32.0, 13.0, false, p, .ToggleRepeat)
+        symbol_circle_button(mut v, "prev_btn", "backward.fill", 38.0, 14.0, false, p, .PrevTrack)
+        let play_sym = if s.playing { "pause.fill" } else { "play.fill" }
+        symbol_circle_button(mut v, "play_btn", play_sym, 50.0, 18.0, true, p, .TogglePlay)
+        symbol_circle_button(mut v, "next_btn", "forward.fill", 38.0, 14.0, false, p, .NextTrack)
+        symbol_circle_button(mut v, "sci_jump", "sparkles", 32.0, 13.0, false, p, .SelectTab(.Science))
+    }
+
+    // 5. Whisper Volume Strip (10 clickable smooth mist pills)
+    let eff_vol = if s.muted { 0i32 } else { s.prefs.volume_pct }
+    v.row("vol_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        let spk_sym = if eff_vol == 0i32 { "speaker.slash" } else if eff_vol < 45i32 { "speaker.wave.1" } else { "speaker.wave.2" }
+        symbol_circle_button(mut v, "mute_btn", spk_sym, 26.0, 11.5, false, p, .ToggleMute)
+        v.row("vol_steps", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, gap: 4.0, align: .Center }) { mut v =>
+            for step in 1i32..=10i32 {
+                let target_pct = step * 10i32
+                let lit = eff_vol >= target_pct
+                let pill_st = v.style(ui.Style {
+                    bg: .Some(if lit { p.accent.with_alpha(0.78) } else { p.pill_bg })
+                    hover_bg: .Some(p.accent.with_alpha(0.92))
+                    radius: 4.0
+                    corners: .Capsule
+                })
+                v.row("vs_${step}", ui.Box { w: .Fill, h: .Fixed { pt: 7.0 }, style: pill_st }) { mut v =>
+                    v.on_click(.SetVolume(target_pct))
+                }
+            }
+        }
+        let pct_st = v.style(ui.Style {
+            font: ui.Font.sized(11.0, ui.FACE_MEDIUM)
+            color: .Some(p.muted)
+        })
+        v.text("vol_pct", "${eff_vol}%", pct_st)
+    }
+
+    // 6. Calm Focus Timer Bar
+    glass_card(mut v, "timer_bar", p, ui.Insets.xy(12.0, 8.0), 0.0) { mut v =>
+        v.row("timer_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.row("t_lbl_grp", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.system_symbol("t_ic", "timer", 14.0, 12.0, 1u8, ui.IconTint.Color { color: p.icon_muted })
+                let t_label = if s.timer.active {
+                    "Focus ${format_mmss(s.timer.remaining_sec)}"
+                } else {
+                    "Focus Timer"
+                }
+                let t_st = v.style(ui.Style {
+                    font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+                    color: .Some(if s.timer.active { p.accent_ink } else { p.muted })
+                })
+                v.text("t_txt", t_label, t_st)
+            }
+            v.row("t_btns", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                if s.timer.active {
+                    whisper_pill(mut v, "tm_stop", "Stop", true, p, .StopTimer)
+                } else {
+                    whisper_pill(mut v, "tm_25", "25m", false, p, .StartTimer(25u64))
+                    whisper_pill(mut v, "tm_50", "50m", false, p, .StartTimer(50u64))
+                    whisper_pill(mut v, "tm_90", "90m", false, p, .StartTimer(90u64))
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_library_view(s: AppState, p: UiPalette, mut v: ui.View<AppMsg>) {
+    v.row("cat_bar", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        whisper_pill(mut v, "c_all", "All", s.category == .All, p, .SetCategory(.All))
+        whisper_pill(mut v, "c_amb", "Ambient", s.category == .Ambient, p, .SetCategory(.Ambient))
+        whisper_pill(mut v, "c_neu", "Neuro", s.category == .Neuro, p, .SetCategory(.Neuro))
+        whisper_pill(mut v, "c_bio", "Nature", s.category == .Biophilic, p, .SetCategory(.Biophilic))
+        whisper_pill(mut v, "c_spc", "Noise", s.category == .Spectral, p, .SetCategory(.Spectral))
+    }
+
+    let indices = filter_track_indices(s.tracks, s.category, "")
+    let scroll_st = v.style(ui.Style { clip_children: true, scroll_fade_top: 12u8 })
+    v.scroll("lib_scroll", ui.Box { w: .Fill, h: .Fill, gap: 6.0, style: scroll_st }) { mut v =>
+        for pos in 0u64..indices.len() {
+            let ix = indices[pos]
+            let tr = s.tracks[ix]
+            let selected = ix == s.active_index
+            let dot_col = ui.Color.from_rgb(parse_hex_rgb(tr.accent_hex, 0x9ab0c4u32), 0.92)
+            let row_st = v.style(ui.Style {
+                bg: .Some(if selected { p.pill_active } else { p.surface })
+                hover_bg: .Some(p.surface_hover)
+                pressed_bg: .Some(p.surface_pressed)
+                border_w: 1.0
+                border: .Some(if selected { p.accent_rim } else { p.border_soft })
+                radius: 13.0
+                corners: .Rounded
+                pad: ui.Insets.xy(12.0, 8.0)
+            })
+            v.row("tr_${tr.id}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: row_st }) { mut v =>
+                v.on_click(.SelectTrack(ix))
+                let dot_st = v.style(ui.Style {
+                    bg: .Some(dot_col)
+                    radius: 5.0
+                    corners: .Circle
+                })
+                v.rect("dot", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: dot_st })
+                v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                    let t_st = v.style(ui.Style {
+                        font: ui.Font.sized(13.0, if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                        color: .Some(p.text)
+                    })
+                    let s_st = v.style(ui.Style {
+                        font: ui.Font.sized(11.0, ui.FACE_REGULAR)
+                        color: .Some(p.muted)
+                    })
+                    v.text("nm", tr.title, t_st)
+                    v.text("ar", "${tr.artist} · ${tr.subtitle}", s_st)
+                }
+                let tag_txt = if selected && s.playing {
+                    "Playing"
+                } else {
+                    category_label(category_from_str(tr.category))
+                }
+                let tag_st = v.style(ui.Style {
+                    font: ui.Font.sized(10.5, ui.FACE_MEDIUM)
+                    color: .Some(if selected { p.accent_ink } else { p.subtle })
+                })
+                v.text("tag", tag_txt, tag_st)
+            }
+        }
+    }
+}
+
+priv fn draw_science_view(s: AppState, track: TrackMeta, p: UiPalette, mut v: ui.View<AppMsg>) {
+    // Track switcher strip
+    v.row("sci_nav", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        symbol_circle_button(mut v, "sci_prev", "chevron.left", 28.0, 11.5, false, p, .PrevTrack)
+        v.col("sci_head", ui.Box { w: .Fill, h: .Hug, gap: 1.0, align: .Center }) { mut v =>
+            let h_st = v.style(ui.Style {
+                font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD)
+                color: .Some(p.text)
+            })
+            let sub_st = v.style(ui.Style {
+                font: ui.Font.sized(11.5, ui.FACE_REGULAR)
+                color: .Some(p.muted)
+            })
+            v.text("st", track.title, h_st)
+            v.text("ss", "${track.artist} · ${category_label(category_from_str(track.category))}", sub_st)
+        }
+        symbol_circle_button(mut v, "sci_next", "chevron.right", 28.0, 11.5, false, p, .NextTrack)
+    }
+
+    let lbl_st = v.style(ui.Style {
+        font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD)
+        color: .Some(p.accent_ink)
+    })
+    let body_st = v.style(ui.Style {
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR)
+        color: .Some(p.text)
+    })
+    let muted_st = v.style(ui.Style {
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+        color: .Some(p.muted)
+    })
+
+    glass_card(mut v, "mech_card", p, ui.Insets.all(14.0), 8.0) { mut v =>
+        v.text("m_lbl", "ACOUSTIC MECHANISM", lbl_st)
+        v.text("m_txt", track.mechanism, body_st)
+        card_divider(mut v, "d1", p)
+        v.text("c_lbl", "PEER-REVIEWED EVIDENCE", lbl_st)
+        v.text("c_txt", track.citations, muted_st)
+    }
+
+    glass_card(mut v, "guide_card", p, ui.Insets.all(14.0), 8.0) { mut v =>
+        v.text("g_lbl", "LISTENING PROTOCOL", lbl_st)
+        v.row("g_row1", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.text("gl1", "Optimal SPL", muted_st)
+            v.text("gv1", track.listening_level, body_st)
+        }
+        card_divider(mut v, "d2", p)
+        v.row("g_row2", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.text("gl2", "Playback Output", muted_st)
+            v.text("gv2", track.headphones_note, body_st)
+        }
+        card_divider(mut v, "d3", p)
+        v.row("g_row3", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.text("gl3", "Vocal / Transient Filter", muted_st)
+            v.text("gv3", "Zero lyrics · -16 LUFS", body_st)
+        }
+    }
+
+    v.row("sci_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        whisper_pill(mut v, "open_yt", "Open Source on YouTube", false, p, .OpenActiveYouTube)
+        let play_lbl = if s.playing { "Pause" } else { "Listen Now" }
+        whisper_pill(mut v, "sci_play", play_lbl, true, p, .TogglePlay)
+    }
+}
+
+priv fn draw_settings_view(s: AppState, p: UiPalette, mut v: ui.View<AppMsg>) {
+    let lbl_st = v.style(ui.Style {
+        font: ui.Font.sized(12.5, ui.FACE_MEDIUM)
+        color: .Some(p.text)
+    })
+    let sub_st = v.style(ui.Style {
+        font: ui.Font.sized(11.0, ui.FACE_REGULAR)
+        color: .Some(p.muted)
+    })
+
+    // Atmosphere Card
+    glass_card(mut v, "set_look", p, ui.Insets.all(13.0), 10.0) { mut v =>
+        v.row("row_theme", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("th_l", "Atmosphere", lbl_st)
+            v.row("th_p", ui.Box { w: .Hug, h: .Hug, gap: 5.0 }) { mut v =>
+                whisper_pill(mut v, "th_dark", "Mist", s.theme == .Dark, p, .SetTheme(.Dark))
+                whisper_pill(mut v, "th_light", "Cloud", s.theme == .Light, p, .SetTheme(.Light))
+            }
+        }
+        card_divider(mut v, "sd1", p)
+        v.row("row_glass", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("gl_l", "Frost", lbl_st)
+            v.row("gl_p", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
+                whisper_pill(mut v, "gl_60", "Soft", s.prefs.glass_opacity_pct <= 68i32, p, .SetGlassPct(60i32))
+                whisper_pill(mut v, "gl_82", "Balanced", s.prefs.glass_opacity_pct > 68i32 && s.prefs.glass_opacity_pct < 90i32, p, .SetGlassPct(82i32))
+                whisper_pill(mut v, "gl_95", "Crisp", s.prefs.glass_opacity_pct >= 90i32, p, .SetGlassPct(95i32))
+            }
+        }
+        card_divider(mut v, "sd2", p)
+        v.row("row_xfade", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("xf_l", "Crossfade", lbl_st)
+            v.row("xf_p", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
+                whisper_pill(mut v, "xf_0", "Off", s.prefs.crossfade_ms == 0i32, p, .SetCrossfadeMs(0i32))
+                whisper_pill(mut v, "xf_24", "2.4s", s.prefs.crossfade_ms > 0i32 && s.prefs.crossfade_ms <= 3000i32, p, .SetCrossfadeMs(2400i32))
+                whisper_pill(mut v, "xf_40", "4.0s", s.prefs.crossfade_ms > 3000i32, p, .SetCrossfadeMs(4000i32))
+            }
+        }
+    }
+
+    // Background & Behavior Card
+    glass_card(mut v, "set_bg", p, ui.Insets.all(13.0), 10.0) { mut v =>
+        v.row("row_dock", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("dk_m", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("dk_t", "Show Dock Icon", lbl_st)
+                v.text("dk_s", "Keep hidden for pure menu-bar mode", sub_st)
+            }
+            soft_switch(mut v, "sw_dock", s.prefs.show_dock_icon, p, .ToggleDockIcon)
+        }
+        card_divider(mut v, "sd3", p)
+        v.row("row_login", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("lg_m", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("lg_t", "Launch at Login", lbl_st)
+                v.text("lg_s", "Start quietly in macOS menu bar", sub_st)
+            }
+            soft_switch(mut v, "sw_login", s.prefs.launch_at_login, p, .ToggleLaunchAtLogin)
+        }
+        card_divider(mut v, "sd4", p)
+        v.row("row_fade", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("fd_m", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("fd_t", "Gentle Timer Fade-Out", lbl_st)
+                v.text("fd_s", "Fade volume smoothly when focus ends", sub_st)
+            }
+            soft_switch(mut v, "sw_fade", s.prefs.fade_on_timer_end, p, .ToggleFadeOnTimer)
+        }
+    }
+
+    // Release & Quit Card
+    glass_card(mut v, "set_foot", p, ui.Insets.xy(13.0, 10.0), 8.0) { mut v =>
+        v.row("upd_row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("up_m", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("up_v", "Ambiance v${APP_VERSION}", lbl_st)
+                v.text("up_s", s.upd_message, sub_st)
+            }
+            v.row("up_b", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { mut v =>
+                whisper_pill(mut v, "btn_upd", "Check", false, p, .CheckUpdates)
+                whisper_pill(mut v, "btn_quit", "Quit", false, p, .Quit)
+            }
+        }
+    }
+}
+
+pub fn draw_app_main(_win: WinId, s: AppState, mut v: ui.View<AppMsg>) {
+    let track = active_track(s)
+    let accent_rgb = parse_hex_rgb(track.accent_hex, 0x9ab0c4u32)
+    let p = ui_palette(s.theme, s.prefs.glass_opacity_pct, accent_rgb, s.headless_mode)
+
+    let root_st = v.style(ui.Style {
+        bg: .Some(p.backdrop)
+        border_w: if s.headless_mode { 0.0 } else { 1.0 }
+        border: if s.headless_mode { .None } else { .Some(p.border) }
+        radius: if s.headless_mode { 0.0 } else { 22.0 }
+        corners: if s.headless_mode { .Sharp } else { .Rounded }
+        pad: ui.Insets.all(16.0)
+        clip_children: true
+    })
+
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: root_st }) { mut v =>
+        v.key(ui.KeyIn.Space, ui.Mods {}, .TogglePlay)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .HidePanel)
+        v.key(ui.KeyIn.Right, ui.Mods {}, .NextTrack)
+        v.key(ui.KeyIn.Left, ui.Mods {}, .PrevTrack)
+        v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .SelectTab(.Player))
+        v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .SelectTab(.Library))
+        v.key(ui.KeyIn.Char { ch: '3' }, ui.Mods { cmd: true }, .SelectTab(.Science))
+        v.key(ui.KeyIn.Char { ch: '4' }, ui.Mods { cmd: true }, .SelectTab(.Settings))
+        draw_header(s, p, mut v)
+        match s.tab {
+            .Player => draw_player_view(s, track, p, mut v)
+            .Library => draw_library_view(s, p, mut v)
+            .Science => draw_science_view(s, track, p, mut v)
+            .Settings => draw_settings_view(s, p, mut v)
+        }
+    }
+}

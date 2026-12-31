@@ -118,7 +118,7 @@ fetch_one() {
       -o "$WORK/${id}_audio.%(ext)s" \
       --force-overwrites \
       --quiet --no-warnings \
-      "$url"
+      "$url" < /dev/null
 
     local raw_audio=""
     for cand in "$WORK/${id}_audio."*; do
@@ -127,11 +127,11 @@ fetch_one() {
     [ -n "$raw_audio" ] || { echo "error: audio download failed for $id" >&2; exit 1; }
 
     # Seamless loop crossfade: blend final 4s onto the opening 4s and normalize to -16 LUFS
-    ffmpeg -y -v error -i "$raw_audio" \
+    ffmpeg -nostdin -y -v error -i "$raw_audio" \
       -filter_complex "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11,asplit=2[a1][a2];[a1]atrim=start=${xf}:end=$((a_dur + xf)),asetpts=PTS-STARTPTS[main];[a2]atrim=start=0:end=${xf},asetpts=PTS-STARTPTS[head];[main][head]acrossfade=d=${xf}:c1=tri:c2=tri[out]" \
       -map "[out]" \
       -c:a aac -b:a 96k -ar 48000 -ac 2 -movflags +faststart \
-      "$WORK/${id}.m4a"
+      "$WORK/${id}.m4a" < /dev/null
     mv "$WORK/${id}.m4a" "$out_m4a"
     echo "    wrote $out_m4a ($(du -sh "$out_m4a" | awk '{print $1}'))"
   else
@@ -151,7 +151,7 @@ fetch_one() {
       -o "$WORK/${id}_vid.%(ext)s" \
       --force-overwrites \
       --quiet --no-warnings \
-      "$url"
+      "$url" < /dev/null
 
     local raw_vid=""
     for cand in "$WORK/${id}_vid."*; do
@@ -165,10 +165,10 @@ fetch_one() {
     fi
     # Scale/crop to 280x158 (16:9), create smooth ping-pong boomerang loop (2.0s fwd + 1.8s rev = ~3.8s seamless loop)
     local base_vf="${crop_vf}fps=10,scale=280:158:force_original_aspect_ratio=increase:flags=lanczos,crop=280:158,trim=duration=2.0,setpts=PTS-STARTPTS"
-    ffmpeg -y -v error -i "$raw_vid" \
+    ffmpeg -nostdin -y -v error -i "$raw_vid" \
       -filter_complex "[0:v]${base_vf},split=2[fwd][rev0];[rev0]reverse,trim=start=0.1:end=1.9,setpts=PTS-STARTPTS[rev];[fwd][rev]concat=n=2:v=1:a=0,split=2[s0][s1];[s0]palettegen=max_colors=112:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" \
       -loop 0 \
-      "$WORK/${id}.gif"
+      "$WORK/${id}.gif" < /dev/null
     mv "$WORK/${id}.gif" "$out_gif"
     echo "    wrote $out_gif ($(du -sh "$out_gif" | awk '{print $1}'))"
   else
@@ -176,7 +176,8 @@ fetch_one() {
   fi
 }
 
-python3 - "$CATALOG" "$FILTER_TRACK" <<'PY' | while IFS=$'\t' read -r id url a_start a_dur g_start g_crop; do
+MANIFEST="$WORK/manifest.tsv"
+python3 - "$CATALOG" "$FILTER_TRACK" > "$MANIFEST" <<'PY'
 import json, sys
 cat = json.load(open(sys.argv[1]))
 filt = sys.argv[2]
@@ -192,7 +193,10 @@ for t in cat["tracks"]:
         t.get("gif_crop", ""),
     ]))
 PY
+
+while IFS=$'\t' read -r id url a_start a_dur g_start g_crop <&3; do
+  [ -n "$id" ] || continue
   fetch_one "$id" "$url" "$a_start" "$a_dur" "$g_start" "$g_crop"
-done
+done 3< "$MANIFEST"
 
 echo "==> Done. Track library ready at: $OUT_DIR"
