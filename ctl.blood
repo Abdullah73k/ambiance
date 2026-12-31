@@ -1,0 +1,570 @@
+namespace ambiance
+
+@derive(std.Json)
+pub struct CtlTrackItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub artist: str = ""
+    pub category: str = ""
+    pub listening_level: str = ""
+    pub citations: str = ""
+}
+
+@derive(std.Json)
+pub struct CtlStatusResp {
+    pub ok: bool = true
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub app_version: str = APP_VERSION
+    pub demo_mode: bool = false
+    pub headless: bool = false
+    pub panel_visible: bool = true
+    pub view: str = "player"
+    pub theme: str = "dark"
+    pub glass_opacity_pct: i32 = 82i32
+    pub track_count: u64 = 10u64
+    pub active_track_id: str = "elysium"
+    pub active_track_title: str = "Elysium"
+    pub playing: bool = false
+    pub muted: bool = false
+    pub volume_pct: i32 = 68i32
+    pub crossfade_ms: i32 = 2400i32
+    pub timer_active: bool = false
+    pub timer_remaining_sec: u64 = 0u64
+    pub timer_label: str = "25:00"
+}
+
+@derive(std.Json)
+pub struct CtlTracksResp {
+    pub ok: bool = true
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub count: u64 = 0u64
+    pub tracks: Vec<CtlTrackItem> = []
+}
+
+@derive(std.Json)
+pub struct CtlInspectResp {
+    pub ok: bool = true
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub view: str = "player"
+    pub theme: str = "dark"
+    pub active_track_id: str = ""
+    pub node_count: u64 = 0u64
+    pub lint_findings: u64 = 0u64
+    pub findings: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct CtlShotResp {
+    pub ok: bool = true
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub path: str = ""
+    pub width: u32 = 0u32
+    pub height: u32 = 0u32
+    pub lint_findings: u64 = 0u64
+}
+
+@derive(std.Json)
+pub struct CtlLogItem {
+    pub seq: u64 = 0u64
+    pub ts_ms: u64 = 0u64
+    pub level: str = ""
+    pub source: str = ""
+    pub message: str = ""
+}
+
+@derive(std.Json)
+pub struct CtlLogsResp {
+    pub ok: bool = true
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub count: u64 = 0u64
+    pub cleared: bool = false
+    pub entries: Vec<CtlLogItem> = []
+}
+
+@derive(Copy, std.Json)
+pub struct CtlQuitResp {
+    pub ok: bool = true
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub quitting: bool = true
+}
+
+@derive(std.Json)
+pub struct CtlErrorResp {
+    pub ok: bool = false
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub error: str = ""
+}
+
+priv fn ctl_err_json(msg: str) -> str {
+    std.json.encode<CtlErrorResp>(CtlErrorResp { ok: false, version: CTL_PROTOCOL_VERSION, error: msg.clone() })
+}
+
+priv fn build_status_json(s: AppState) -> str {
+    let tr = active_track(s)
+    std.json.encode<CtlStatusResp>(CtlStatusResp {
+        ok: true,
+        version: CTL_PROTOCOL_VERSION,
+        app_version: APP_VERSION,
+        demo_mode: s.demo_mode,
+        headless: s.headless_mode,
+        panel_visible: s.panel_visible,
+        view: tab_to_str(s.tab),
+        theme: theme_to_str(s.theme),
+        glass_opacity_pct: s.prefs.glass_opacity_pct,
+        track_count: s.tracks.len(),
+        active_track_id: tr.id.clone(),
+        active_track_title: tr.title.clone(),
+        playing: s.playing,
+        muted: s.muted,
+        volume_pct: s.prefs.volume_pct,
+        crossfade_ms: s.prefs.crossfade_ms,
+        timer_active: s.timer.active,
+        timer_remaining_sec: s.timer.remaining_sec,
+        timer_label: format_mmss(s.timer.remaining_sec)
+    })
+}
+
+priv fn parse_i32_arg(raw: str) -> Option<i32> {
+    let s = raw.trim()
+    if s.is_empty() { return .None }
+    let neg = false
+    let start: u64 = 0u64
+    if s.byte(0u64) == '-' {
+        neg = true
+        start = 1u64
+    }
+    if start >= s.len() { return .None }
+    let acc: i64 = 0i64
+    for i in start..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return .None }
+        acc = acc * 10i64 + (b - '0').to_i64()
+        if acc > 1_000_000i64 { return .None }
+    }
+    let val = if neg { -acc } else { acc }
+    .Some(val.to_i32())
+}
+
+priv fn clone_tracks(tracks: Vec<TrackMeta>) -> Vec<TrackMeta> {
+    let out: Vec<TrackMeta> = []
+    for i in 0u64..tracks.len() {
+        out.push(clone_track(tracks[i]))
+    }
+    out
+}
+
+priv fn inspect_scene_json(s: AppState) -> str needs { ui.WindowHost } {
+    let tr = active_track(s)
+    let scene = ui.Scene.open<AppMsg>(2048u64, PANEL_W, PANEL_H)
+    scene.prefer(.Instant)
+
+    let win = ui.Window.open(PANEL_W, PANEL_H, "Ambiance Inspect", tokens_theme(s.theme), .Headless { scale: .Retina2x })
+    let node_count: u64 = 0u64
+    let findings_txt: Vec<str> = []
+    if win.is_open() {
+        defer win.close()
+        let copy_s = AppState {
+            prefs: normalize_prefs(s.prefs),
+            tracks: clone_tracks(s.tracks),
+            active_index: s.active_index,
+            tab: s.tab,
+            theme: s.theme,
+            category: s.category,
+            playing: s.playing,
+            muted: s.muted,
+            audio_rms: s.audio_rms,
+            audio_pos_sec: s.audio_pos_sec,
+            timer: s.timer,
+            headless_mode: true,
+            qa_instant_motion: true,
+            upd_message: s.upd_message.clone()
+        }
+        if s.gif_bank.frames.len() > 0u64 {
+            let fix = if s.gif_bank.frame_ix < s.gif_bank.frames.len() { s.gif_bank.frame_ix } else { 0u64 }
+            copy_s.thumb_id = win.upload_image(
+                s.gif_bank.frames[fix].pixels.view_of(),
+                s.gif_bank.width.to_u64(),
+                s.gif_bank.height.to_u64()
+            )
+        }
+        let kind = scene.step_host_with(copy_s, mut win) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
+        let _ = win.present_offscreen(mut scene, kind, false)
+        node_count = scene.node_count()
+        let findings = ui.lint_layout(scene, ui.LayoutLintConfig.strict())
+        for i in 0u64..findings.len() {
+            let f = findings[i]
+            findings_txt.push("node=${f.node}: ${f.detail}")
+        }
+    } else {
+        // Portable CPU fallback when a GPU-less Linux container has no Vulkan/Metal display
+        let fake = ui.FakeShell {}
+        let _ = scene.step_with(s, mut fake, ui.OutlineText {}) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
+        node_count = scene.node_count()
+        let findings = ui.lint_layout(scene, ui.LayoutLintConfig.strict())
+        for i in 0u64..findings.len() {
+            let f = findings[i]
+            findings_txt.push("node=${f.node}: ${f.detail}")
+        }
+    }
+
+    let count = findings_txt.len()
+    std.json.encode<CtlInspectResp>(CtlInspectResp {
+        ok: true,
+        version: CTL_PROTOCOL_VERSION,
+        view: tab_to_str(s.tab),
+        theme: theme_to_str(s.theme),
+        active_track_id: tr.id.clone(),
+        node_count,
+        lint_findings: count,
+        findings: move findings_txt
+    })
+}
+
+priv fn screenshot_scene_json(s: AppState, out_path: str) -> str needs { ui.WindowHost } {
+    if out_path.trim().is_empty() {
+        return ctl_err_json("screenshot requires an output PNG path")
+    }
+    let win = ui.Window.open(PANEL_W, PANEL_H, "Ambiance Shot", tokens_theme(s.theme), .Headless { scale: .Retina2x })
+    if !win.is_open() {
+        return ctl_err_json("headless GPU surface unavailable on this host")
+    }
+    defer win.close()
+
+    let copy_s = AppState {
+        prefs: normalize_prefs(s.prefs),
+        tracks: clone_tracks(s.tracks),
+        active_index: s.active_index,
+        tab: s.tab,
+        theme: s.theme,
+        category: s.category,
+        playing: s.playing,
+        muted: s.muted,
+        audio_rms: s.audio_rms,
+        audio_pos_sec: s.audio_pos_sec,
+        timer: s.timer,
+        headless_mode: true,
+        qa_instant_motion: true,
+        upd_message: s.upd_message.clone()
+    }
+    if s.gif_bank.frames.len() > 0u64 {
+        let fix = if s.gif_bank.frame_ix < s.gif_bank.frames.len() { s.gif_bank.frame_ix } else { 0u64 }
+        copy_s.thumb_id = win.upload_image(
+            s.gif_bank.frames[fix].pixels.view_of(),
+            s.gif_bank.width.to_u64(),
+            s.gif_bank.height.to_u64()
+        )
+    }
+
+    let scene = ui.Scene.open<AppMsg>(2048u64, PANEL_W, PANEL_H)
+    scene.prefer(.Instant)
+    let kind = scene.step_host_with(copy_s, mut win) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
+    let _ = win.present_offscreen(mut scene, kind, false)
+    let ok = win.screenshot(out_path)
+    if !ok {
+        return ctl_err_json("failed writing screenshot to ${out_path}")
+    }
+    let findings = ui.lint_layout(scene, ui.LayoutLintConfig.strict())
+    std.json.encode<CtlShotResp>(CtlShotResp {
+        ok: true,
+        version: CTL_PROTOCOL_VERSION,
+        path: out_path.clone(),
+        width: (PANEL_W * 2.0).to_u32(),
+        height: (PANEL_H * 2.0).to_u32(),
+        lint_findings: findings.len()
+    })
+}
+
+/// Processes one incoming `ctl.sock` JSON request and responds immediately.
+/// Returns true if UI/audio state changed.
+pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool needs { CtlSys, ui.WindowHost } {
+    let req = std.json.decode<CtlRequest>(raw_json) catch {
+        std.json.Bad { .. } => {
+            let _ = ctl_server_respond(req_id, ctl_err_json("invalid JSON request"))
+            return false
+        }
+    }
+
+    let cmd = ascii_lower(req.cmd.trim())
+    push_diag_log(mut s, "info", "ctl", "cmd=${cmd} value=${req.value}")
+
+    if cmd == "status" {
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return false
+    }
+
+    if cmd == "tracks" {
+        let items: Vec<CtlTrackItem> = []
+        for i in 0u64..s.tracks.len() {
+            let t = s.tracks[i]
+            items.push(CtlTrackItem {
+                id: t.id.clone(),
+                title: t.title.clone(),
+                artist: t.artist.clone(),
+                category: t.category.clone(),
+                listening_level: t.listening_level.clone(),
+                citations: t.citations.clone()
+            })
+        }
+        let resp = std.json.encode<CtlTracksResp>(CtlTracksResp {
+            ok: true,
+            version: CTL_PROTOCOL_VERSION,
+            count: items.len(),
+            tracks: move items
+        })
+        let _ = ctl_server_respond(req_id, resp)
+        return false
+    }
+
+    if cmd == "play" {
+        if !req.value.trim().is_empty() {
+            let .Some(ix) = find_track_index(s.tracks, req.value) else {
+                let _ = ctl_server_respond(req_id, ctl_err_json("track not found: ${req.value}"))
+                return false
+            }
+            s.active_index = ix
+            s.prefs.active_track_id = s.tracks[ix].id.clone()
+            s.pending_gif_reload = true
+            s.pending_glass_sync = true
+            s.dirty_prefs = true
+        }
+        s.playing = true
+        s.pending_audio_switch = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "pause" {
+        s.playing = false
+        s.pending_audio_switch = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "toggle" {
+        s.playing = !s.playing
+        s.pending_audio_switch = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "next" {
+        if s.tracks.len() > 0u64 {
+            s.active_index = next_track_index(s.active_index, s.tracks.len())
+            s.prefs.active_track_id = s.tracks[s.active_index].id.clone()
+            s.playing = true
+            s.pending_audio_switch = true
+            s.pending_gif_reload = true
+            s.pending_glass_sync = true
+            s.dirty_prefs = true
+        }
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "prev" {
+        if s.tracks.len() > 0u64 {
+            s.active_index = prev_track_index(s.active_index, s.tracks.len())
+            s.prefs.active_track_id = s.tracks[s.active_index].id.clone()
+            s.playing = true
+            s.pending_audio_switch = true
+            s.pending_gif_reload = true
+            s.pending_glass_sync = true
+            s.dirty_prefs = true
+        }
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "volume" {
+        let .Some(vol) = parse_i32_arg(req.value) else {
+            let _ = ctl_server_respond(req_id, ctl_err_json("volume requires an integer 0..100"))
+            return false
+        }
+        let clamped = clamp_volume(vol)
+        s.prefs.volume_pct = clamped
+        s.muted = clamped == 0i32
+        if clamped > 0i32 { s.prev_volume_pct = clamped }
+        s.dirty_prefs = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "timer" {
+        let v = ascii_lower(req.value.trim())
+        if v == "stop" || v == "off" || v == "0" {
+            stop_focus_timer(mut s.timer)
+        } else {
+            let .Some(mins) = parse_i32_arg(v) else {
+                let _ = ctl_server_respond(req_id, ctl_err_json("timer requires minutes (1..180) or 'stop'"))
+                return false
+            }
+            let clamped = clamp_timer_minutes(mins)
+            start_focus_timer(mut s.timer, clamped.to_u64())
+            s.last_timer_tick_ns = std.perf.now_ns()
+            s.prefs.timer_preset_min = clamped
+            s.dirty_prefs = true
+        }
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "view" {
+        let .Some(tab) = tab_from_str(ascii_lower(req.value.trim())) else {
+            let _ = ctl_server_respond(req_id, ctl_err_json("unknown view: ${req.value} (use player|library|science|settings)"))
+            return false
+        }
+        s.tab = tab
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "theme" {
+        let v = ascii_lower(req.value.trim())
+        if v != "dark" && v != "light" && v != "mist" && v != "cloud" {
+            let _ = ctl_server_respond(req_id, ctl_err_json("unknown theme: ${req.value} (use dark|light|mist|cloud)"))
+            return false
+        }
+        s.theme = theme_from_str(v)
+        s.prefs.theme = theme_to_str(s.theme)
+        s.pending_glass_sync = true
+        if !s.gif_bank.from_gif_file { s.pending_gif_reload = true }
+        s.dirty_prefs = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "glass" {
+        let .Some(pct) = parse_i32_arg(req.value) else {
+            let _ = ctl_server_respond(req_id, ctl_err_json("glass requires an integer 20..100"))
+            return false
+        }
+        s.prefs.glass_opacity_pct = clamp_glass_pct(pct)
+        s.pending_glass_sync = true
+        s.dirty_prefs = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "show" {
+        s.panel_visible = true
+        s.pending_glass_sync = true
+        s.gif_bank.gpu_dirty = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "hide" {
+        s.panel_visible = false
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "inspect" {
+        let _ = ctl_server_respond(req_id, inspect_scene_json(s))
+        return false
+    }
+
+    if cmd == "screenshot" {
+        let _ = ctl_server_respond(req_id, screenshot_scene_json(s, req.value.trim()))
+        return false
+    }
+
+    if cmd == "logs" {
+        if req.clear {
+            s.diag_logs.clear()
+            push_diag_log(mut s, "info", "ctl", "Diagnostic log cleared")
+        }
+        let entries: Vec<CtlLogItem> = []
+        let total = s.diag_logs.len()
+        let start: u64 = if req.limit > 0u64 && total > req.limit { total - req.limit } else { 0u64 }
+        for i in start..total {
+            let e = s.diag_logs[i]
+            entries.push(CtlLogItem {
+                seq: e.seq,
+                ts_ms: e.ts_ms,
+                level: e.level.clone(),
+                source: e.source.clone(),
+                message: e.message.clone()
+            })
+        }
+        let resp = std.json.encode<CtlLogsResp>(CtlLogsResp {
+            ok: true,
+            version: CTL_PROTOCOL_VERSION,
+            count: entries.len(),
+            cleared: req.clear,
+            entries: move entries
+        })
+        let _ = ctl_server_respond(req_id, resp)
+        return false
+    }
+
+    if cmd == "quit" {
+        s.ctl_quit_requested = true
+        let resp = std.json.encode<CtlQuitResp>(CtlQuitResp { ok: true, version: CTL_PROTOCOL_VERSION, quitting: true })
+        let _ = ctl_server_respond(req_id, resp)
+        return true
+    }
+
+    let _ = ctl_server_respond(req_id, ctl_err_json("unknown ctl command: ${cmd}"))
+    false
+}
+
+/// CLI entrypoint for `ambiance ctl [--socket PATH] <subcommand> [args...]`.
+pub fn run_ctl_cli(args: Vec<str>) -> u8 needs { BufSys, CtlSys, std.sys.Stdio } fails { std.sys.IoError } {
+    let sock_override = ""
+    let pos: Vec<str> = []
+    let i: u64 = 1u64
+    let limit_val: u64 = 0u64
+    let clear_flag = false
+
+    while i < args.len() {
+        let a = args[i]
+        if a == "--socket" && i + 1u64 < args.len() {
+            sock_override = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--limit" && i + 1u64 < args.len() {
+            if parse_i32_arg(args[i + 1u64]) is .Some(n) && n > 0i32 {
+                limit_val = n.to_u64()
+            }
+            i += 2u64
+        } else if a == "--clear" {
+            clear_flag = true
+            i += 1u64
+        } else {
+            pos.push(a.clone())
+            i += 1u64
+        }
+    }
+
+    if pos.len() == 0u64 {
+        std.sys.Stdio.eprintln("usage: ambiance ctl [--socket PATH] <status|tracks|play|pause|toggle|next|prev|volume|timer|view|theme|glass|inspect|screenshot|logs|show|hide|quit>")
+        return 2u8
+    }
+
+    let req = CtlRequest {
+        version: CTL_PROTOCOL_VERSION,
+        cmd: pos[0].clone(),
+        value: if pos.len() > 1u64 { pos[1].clone() } else { "" },
+        extra: if pos.len() > 2u64 { pos[2].clone() } else { "" },
+        limit: limit_val,
+        clear: clear_flag
+    }
+
+    let req_json = std.json.encode<CtlRequest>(req)
+    let (err, resp) = ctl_client_call(sock_override, req_json, 20000i32)
+    if err != CTL_ERR_OK {
+        let msg = if err == CTL_ERR_NOT_RUNNING {
+            "Ambiance is not running (control socket unreachable)"
+        } else if err == CTL_ERR_TIMEOUT {
+            "Control request timed out"
+        } else {
+            "Control socket I/O error (${err})"
+        }
+        std.sys.Stdio.write_out("${ctl_err_json(msg)}\n")?
+        return 1u8
+    }
+
+    std.sys.Stdio.write_out("${resp}\n")?
+    if resp.contains("\"ok\":false") { return 1u8 }
+    0u8
+}

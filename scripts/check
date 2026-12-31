@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+
+if ! command -v blood >/dev/null 2>&1 && [ -x "$HOME/.blood/bin/blood" ]; then
+    export PATH="$HOME/.blood/bin:$PATH"
+fi
+
+echo "==> [1/6] blood check"
+blood check
+
+echo "==> [2/6] blood lint"
+LINT_OUT="$(blood lint 2>&1)"
+echo "$LINT_OUT"
+if ! printf '%s\n' "$LINT_OUT" | grep -q 'ok: 0 lint findings'; then
+    echo "FAIL: blood lint reported findings (must be 0)." >&2
+    exit 1
+fi
+
+echo "==> [3/6] blood test"
+blood test
+
+echo "==> [4/6] clang syntax/warning check (C/Obj-C)"
+if [ "$(uname -s)" = "Darwin" ]; then
+    for f in c/core_util.c c/ctl_shim.c c/audio_macos.m c/macos_bridge.m c/updater_macos.m c/audio_linux.c c/linux_bridge.c c/updater_linux.c; do
+        echo "    clang -fsyntax-only $f"
+        if [ "${f##*.}" = "m" ]; then
+            clang -fsyntax-only -fobjc-arc -Wall -Wextra -Werror -Wdeprecated-declarations -std=c17 -Ic "$f"
+        else
+            clang -fsyntax-only -Wall -Wextra -Werror -Wdeprecated-declarations -std=c17 -Ic "$f"
+        fi
+    done
+elif [ "$(uname -s)" = "Linux" ]; then
+    CC_BIN="${BLOOD_CC:-clang}"
+    for f in c/core_util.c c/ctl_shim.c c/audio_linux.c c/linux_bridge.c c/updater_linux.c; do
+        echo "    $CC_BIN -fsyntax-only $f"
+        "$CC_BIN" -fsyntax-only -Wall -Wextra -Werror -std=c17 -D_GNU_SOURCE -Ic "$f"
+    done
+else
+    echo "    skipped (unsupported host)"
+fi
+
+echo "==> [5/6] privacy & hardcoded path check"
+if grep -rnE '/Users/' --include='*.blood' --include='*.c' --include='*.h' --include='*.m' --include='*.sh' --include='*.py' --include='*.md' --include='*.yml' --exclude-dir=.git --exclude-dir=dist . ; then
+    echo "FAIL: found hardcoded personal home path(s) in source files above." >&2
+    exit 1
+fi
+
+echo "==> [6/6] E2E control socket & headless daemon verification"
+E2E_TMP="$(mktemp -d /tmp/ambiance-check-e2e-XXXXXX)"
+trap 'rm -rf "$E2E_TMP"' EXIT
+blood build -o "$E2E_TMP/ambiance"
+./scripts/verify-e2e.sh "$E2E_TMP/ambiance"
+
+echo "All checks passed."

@@ -3,135 +3,149 @@ namespace ambiance
 priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("Ambiance v${APP_VERSION} — Calm scientifically-backed focus audio player\n\n")?
     std.sys.Stdio.write_out("Usage:\n")?
-    std.sys.Stdio.write_out("  ambiance [--demo]                   Launch menu-bar & floating glass player\n")?
-    std.sys.Stdio.write_out("  ambiance --ui-qa <dir>              Render Retina 2x QA screenshots & layout lint\n")?
-    std.sys.Stdio.write_out("  ambiance tracks [category] [query]  List curated focus tracks\n")?
-    std.sys.Stdio.write_out("  ambiance info <id|ix>               Inspect track scientific metadata\n")?
-    std.sys.Stdio.write_out("  ambiance favorite <id>              Toggle favorite track in prefs\n")?
-    std.sys.Stdio.write_out("  ambiance prefs                      Show normalized user preferences\n")?
-    std.sys.Stdio.write_out("  ambiance doctor                     Verify native audio, media, and socket health\n")?
-    std.sys.Stdio.write_out("  ambiance --version                  Print version\n")?
-    std.sys.Stdio.write_out("  ambiance --help                     Show this help\n")?
+    std.sys.Stdio.write_out("  ambiance [--demo] [--socket PATH]           Launch menu-bar & floating glass player\n")?
+    std.sys.Stdio.write_out("  ambiance --headless-daemon [--demo] [--socket PATH]\n")?
+    std.sys.Stdio.write_out("                                              Run zero-window control daemon\n")?
+    std.sys.Stdio.write_out("  ambiance ctl [--socket PATH] <cmd> [args]   Drive running app or headless daemon\n")?
+    std.sys.Stdio.write_out("  ambiance --ui-qa <dir>                      Render Retina 2x QA screenshots & lint\n")?
+    std.sys.Stdio.write_out("  ambiance tracks [category] [query]          List curated focus tracks\n")?
+    std.sys.Stdio.write_out("  ambiance info <id|ix>                       Inspect track scientific metadata\n")?
+    std.sys.Stdio.write_out("  ambiance favorite <id>                      Toggle favorite track in prefs\n")?
+    std.sys.Stdio.write_out("  ambiance prefs                              Show normalized user preferences\n")?
+    std.sys.Stdio.write_out("  ambiance doctor                             Verify native audio, media, and socket\n")?
+    std.sys.Stdio.write_out("  ambiance --version                          Print version\n")?
+}
+
+priv fn parse_launch_options(args: Vec<str>) -> LaunchOptions {
+    let opts = LaunchOptions {}
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--demo" {
+            opts.demo_mode = true
+            i += 1u64
+        } else if a == "--headless-daemon" {
+            opts.headless_daemon = true
+            i += 1u64
+        } else if a == "--socket" && i + 1u64 < args.len() {
+            opts.socket_path = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--ui-qa" && i + 1u64 < args.len() {
+            opts.ui_qa_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    opts
 }
 
 priv fn run_cli(args: Vec<str>) -> u8 needs { BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys, ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    if args.len() == 0u64 {
-        return run_desktop_app(LaunchOptions {})
-    }
-    let cmd = args[0]
-    if cmd == "--help" || cmd == "-h" {
-        print_usage()?
-        return 0u8
-    }
-    if cmd == "--demo" {
-        return run_desktop_app(LaunchOptions { demo_mode: true })
-    }
-    if cmd == "--ui-qa" && args.len() > 1u64 {
-        return run_ui_qa_render(args[1])
-    }
-    if cmd == "--version" || cmd == "-V" {
-        std.sys.Stdio.write_out("ambiance ${APP_VERSION}\n")?
-        return 0u8
-    }
-    if cmd == "tracks" {
-        let cat = if args.len() > 1u64 { category_from_str(args[1]) } else { TrackCategory.All }
-        let query = if args.len() > 2u64 { args[2] } else { "" }
-        let tracks = load_catalog("")
-        let prefs = load_prefs()
-        let hits = filter_track_indices(tracks, cat, query)
-        for i in 0u64..hits.len() {
-            let ix = hits[i]
+    if args.len() > 0u64 {
+        let cmd = args[0]
+        if cmd == "--help" || cmd == "-h" {
+            print_usage()?
+            return 0u8
+        }
+        if cmd == "--version" || cmd == "-V" {
+            std.sys.Stdio.write_out("ambiance ${APP_VERSION}\n")?
+            return 0u8
+        }
+        if cmd == "ctl" {
+            return run_ctl_cli(args)?
+        }
+        if cmd == "tracks" {
+            let cat = if args.len() > 1u64 { category_from_str(args[1]) } else { TrackCategory.All }
+            let query = if args.len() > 2u64 { args[2] } else { "" }
+            let tracks = load_catalog("")
+            let prefs = load_prefs()
+            let hits = filter_track_indices(tracks, cat, query)
+            for i in 0u64..hits.len() {
+                let ix = hits[i]
+                let t = tracks[ix]
+                let star = if is_favorite(prefs, t.id) { "*" } else { " " }
+                let num = ix + 1u64
+                let label = category_label(category_from_str(t.category))
+                std.sys.Stdio.write_out(
+                    "${star} ${num}. ${t.title} — ${t.artist} [${label}] (${t.listening_level})\n"
+                )?
+            }
+            return 0u8
+        }
+        if cmd == "info" && args.len() > 1u64 {
+            let tracks = load_catalog("")
+            let .Some(ix) = find_track_index(tracks, args[1]) else {
+                std.sys.Stdio.eprintln("track not found: ${args[1]}")
+                return 1u8
+            }
             let t = tracks[ix]
-            let star = if is_favorite(prefs, t.id) { "*" } else { " " }
-            let num = ix + 1u64
-            let label = category_label(category_from_str(t.category))
-            std.sys.Stdio.write_out(
-                "${star} ${num}. ${t.title} — ${t.artist} [${label}] (${t.listening_level})\n"
-            )?
+            let nxt = tracks[next_track_index(ix, tracks.len())]
+            let prv = tracks[prev_track_index(ix, tracks.len())]
+            let rgb = parse_hex_rgb(t.accent_hex, 0x9ab0c4u32)
+            let audio = resolve_track_file(t.id, "m4a", "")
+            let gif = resolve_track_file(t.id, "gif", "")
+            std.sys.Stdio.write_out("${t.title} (${t.id}) — ${t.artist}\n")?
+            std.sys.Stdio.write_out("  Subtitle:  ${t.subtitle}\n")?
+            std.sys.Stdio.write_out("  Mechanism: ${t.mechanism}\n")?
+            std.sys.Stdio.write_out("  Citations: ${t.citations}\n")?
+            std.sys.Stdio.write_out("  Level:     ${t.listening_level} · ${t.headphones_note}\n")?
+            std.sys.Stdio.write_out("  Accent:    ${t.accent_hex} (0x${rgb})\n")?
+            std.sys.Stdio.write_out("  Media:     audio=${audio} gif=${gif}\n")?
+            std.sys.Stdio.write_out("  Neighbors: prev=${prv.id} next=${nxt.id}\n")?
+            return 0u8
         }
-        return 0u8
-    }
-    if cmd == "info" && args.len() > 1u64 {
-        let tracks = load_catalog("")
-        let .Some(ix) = find_track_index(tracks, args[1]) else {
-            std.sys.Stdio.eprintln("track not found: ${args[1]}")
-            return 1u8
+        if cmd == "favorite" && args.len() > 1u64 {
+            let prefs = load_prefs()
+            let added = toggle_favorite(mut prefs, args[1])
+            let _ = save_prefs(prefs)
+            let status = if added { "added" } else { "removed" }
+            std.sys.Stdio.write_out("favorite ${status}: ${args[1]}\n")?
+            return 0u8
         }
-        let t = tracks[ix]
-        let nxt = tracks[next_track_index(ix, tracks.len())]
-        let prv = tracks[prev_track_index(ix, tracks.len())]
-        let rgb = parse_hex_rgb(t.accent_hex, 0x9ab0c4u32)
-        let audio = resolve_track_file(t.id, "m4a", "")
-        let gif = resolve_track_file(t.id, "gif", "")
-        let timer = FocusTimer {}
-        start_focus_timer(mut timer, 25u64)
-        let _ = tick_focus_timer(mut timer, 0u64)
-        stop_focus_timer(mut timer)
-        let preset_fmt = format_mmss(timer.remaining_sec)
-        std.sys.Stdio.write_out("${t.title} (${t.id}) — ${t.artist}\n")?
-        std.sys.Stdio.write_out("  Subtitle:  ${t.subtitle}\n")?
-        std.sys.Stdio.write_out("  Mechanism: ${t.mechanism}\n")?
-        std.sys.Stdio.write_out("  Citations: ${t.citations}\n")?
-        std.sys.Stdio.write_out("  Level:     ${t.listening_level} · ${t.headphones_note}\n")?
-        std.sys.Stdio.write_out("  Accent:    ${t.accent_hex} (0x${rgb}) · Focus block: ${preset_fmt}\n")?
-        std.sys.Stdio.write_out("  Media:     audio=${audio} gif=${gif}\n")?
-        std.sys.Stdio.write_out("  Neighbors: prev=${prv.id} next=${nxt.id}\n")?
-        return 0u8
-    }
-    if cmd == "favorite" && args.len() > 1u64 {
-        let prefs = load_prefs()
-        let added = toggle_favorite(mut prefs, args[1])
-        let _ = save_prefs(prefs)
-        let status = if added { "added" } else { "removed" }
-        std.sys.Stdio.write_out("favorite ${status}: ${args[1]}\n")?
-        return 0u8
-    }
-    if cmd == "prefs" {
-        let prefs = normalize_prefs(load_prefs())
-        std.sys.Stdio.write_out("${std.json.encode<Prefs>(prefs)}\n")?
-        return 0u8
-    }
-    if cmd == "doctor" {
-        PlatformSys.set_headless(1i32)
-        let res_dir = platform_bundle_resources_dir()
-        let sock = ctl_default_socket_path()
-        let tracks = load_catalog(res_dir)
-        let audio_ready: u64 = 0u64
-        let gif_ready: u64 = 0u64
-        for i in 0u64..tracks.len() {
-            if !resolve_track_file(tracks[i].id, "m4a", res_dir).is_empty() { audio_ready += 1u64 }
-            if !resolve_track_file(tracks[i].id, "gif", res_dir).is_empty() { gif_ready += 1u64 }
+        if cmd == "prefs" {
+            let prefs = normalize_prefs(load_prefs())
+            std.sys.Stdio.write_out("${std.json.encode<Prefs>(prefs)}\n")?
+            return 0u8
         }
-        let _ = AudioSys.init(1i32)
-        let _ = audio_play_track_file("", 65i32, 0i32, true)
-        audio_set_volume_pct(65i32, 0i32)
-        audio_sync_now_playing("Elysium", "Eternal Depth", "Ambient", true)
-        let playing = AudioSys.is_playing()
-        AudioSys.stop(0i32)
-        AudioSys.shutdown()
-        updater_init("Abdullah73k/ambiance", APP_VERSION)
-        let upd_ver = updater_latest_version()
-        let upd_msg = updater_message()
-        let login_on = PlatformSys.launch_at_login_get() == 1i32
-        let anchor_ok = platform_tray_anchor(380.0, 560.0) is .Some(_)
-        platform_tray_update(TrayStatus {})
-        let _ = ctl_server_poll_next()
-        let _ = ctl_server_respond(0u64, "{}")
-        let _ = ctl_client_call("/nonexistent-ambiance-probe.sock", "{}", 10i32)
-        let _ = ctl_server_start("")
-        CtlSys.server_stop()
-        let _ = platform_open_url("")
-        std.sys.Stdio.write_out("Ambiance doctor (v${APP_VERSION}):\n")?
-        std.sys.Stdio.write_out("  Bundle resources: ${res_dir}\n")?
-        std.sys.Stdio.write_out("  Control socket:   ${sock}\n")?
-        std.sys.Stdio.write_out("  Tracks catalog:   ${tracks.len()} tracks (audio: ${audio_ready}/${tracks.len()}, gifs: ${gif_ready}/${tracks.len()})\n")?
-        std.sys.Stdio.write_out("  Demo audio ok:    ${playing == 1i32}\n")?
-        std.sys.Stdio.write_out("  Updater:          v${upd_ver} (${upd_msg})\n")?
-        std.sys.Stdio.write_out("  Launch at login:  ${login_on} · anchor=${anchor_ok}\n")?
-        return 0u8
+        if cmd == "doctor" {
+            PlatformSys.set_headless(1i32)
+            let res_dir = platform_bundle_resources_dir()
+            let sock = ctl_default_socket_path()
+            let tracks = load_catalog(res_dir)
+            let audio_ready: u64 = 0u64
+            let gif_ready: u64 = 0u64
+            for i in 0u64..tracks.len() {
+                if !resolve_track_file(tracks[i].id, "m4a", res_dir).is_empty() { audio_ready += 1u64 }
+                if !resolve_track_file(tracks[i].id, "gif", res_dir).is_empty() { gif_ready += 1u64 }
+            }
+            let _ = AudioSys.init(1i32)
+            let _ = audio_play_track_file("", 65i32, 0i32, true)
+            let playing = AudioSys.is_playing()
+            AudioSys.stop(0i32)
+            AudioSys.shutdown()
+            updater_init("Abdullah73k/ambiance", APP_VERSION)
+            let upd_ver = updater_latest_version()
+            let upd_msg = updater_message()
+            let login_on = PlatformSys.launch_at_login_get() == 1i32
+            std.sys.Stdio.write_out("Ambiance doctor (v${APP_VERSION}):\n")?
+            std.sys.Stdio.write_out("  Bundle resources: ${res_dir}\n")?
+            std.sys.Stdio.write_out("  Control socket:   ${sock}\n")?
+            std.sys.Stdio.write_out("  Tracks catalog:   ${tracks.len()} tracks (audio: ${audio_ready}/${tracks.len()}, gifs: ${gif_ready}/${tracks.len()})\n")?
+            std.sys.Stdio.write_out("  Demo audio ok:    ${playing == 1i32}\n")?
+            std.sys.Stdio.write_out("  Updater:          v${upd_ver} (${upd_msg})\n")?
+            std.sys.Stdio.write_out("  Launch at login:  ${login_on}\n")?
+            return 0u8
+        }
     }
-    print_usage()?
-    0u8
+
+    let opts = parse_launch_options(args)
+    if !opts.ui_qa_dir.is_empty() {
+        return run_ui_qa_render(opts.ui_qa_dir)
+    }
+    if opts.headless_daemon {
+        return run_headless_daemon(opts)
+    }
+    run_desktop_app(opts)
 }
 
 pub fn main() -> u8 {
