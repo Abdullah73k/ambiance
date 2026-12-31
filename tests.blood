@@ -121,3 +121,28 @@ test "hex rgb parser handles valid and malformed values" {
     assert parse_hex_rgb("7299A8", 0x112233u32) == 0x7299a8u32
     assert parse_hex_rgb("#xyz", 0x112233u32) == 0x112233u32
 }
+
+test "native demo audio engine and wake pipe lifecycle" {
+    provide { WakeSys, AudioSys } {
+        assert WakeSys.init() == 0i32
+        defer WakeSys.shutdown()
+        assert WakeSys.fd() >= 0i32
+        WakeSys.notify()
+        WakeSys.drain()
+        assert WakeSys.term_requested() == 0i32
+
+        assert AudioSys.init(1i32) == 0i32
+        defer AudioSys.shutdown()
+        assert AudioSys.is_playing() == 0i32
+        assert audio_play_track_file("", 70i32, 0i32, true)
+        assert AudioSys.is_playing() == 1i32
+        let rms = AudioSys.level_rms()
+        assert rms >= 0.0 && rms <= 1.0
+        AudioSys.pause()
+        assert AudioSys.is_playing() == 0i32
+        AudioSys.resume()
+        assert AudioSys.is_playing() == 1i32
+        AudioSys.stop(0i32)
+        assert AudioSys.is_playing() == 0i32
+    }
+}
