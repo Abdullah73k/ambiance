@@ -1,0 +1,271 @@
+namespace ambiance
+
+pub const APP_NAME: str = "Ambiance"
+pub const APP_VERSION: str = "0.1.0"
+pub const CTL_PROTOCOL_VERSION: i32 = 1i32
+
+@derive(Copy, Eq, Show)
+pub enum ThemeMode {
+    Dark
+    Light
+}
+
+@derive(Copy, Eq, Show)
+pub enum AppTab {
+    Player
+    Library
+    Science
+    Settings
+}
+
+@derive(Copy, Eq, Show)
+pub enum TrackCategory {
+    All
+    Ambient
+    Neuro
+    Biophilic
+    Spectral
+}
+
+@derive(Copy, Eq, Show)
+pub enum RepeatMode {
+    LoopOne
+    LoopAll
+}
+
+@derive(std.Json)
+pub struct TrackMeta {
+    pub id: str = ""
+    pub title: str = ""
+    pub subtitle: str = ""
+    pub artist: str = ""
+    pub category: str = "ambient"
+    pub youtube_id: str = ""
+    pub youtube_url: str = ""
+    pub mechanism: str = ""
+    pub citations: str = ""
+    pub listening_level: str = "45-60 dBA"
+    pub headphones_note: str = "Speakers or headphones"
+    pub accent_hex: str = "#9ab0c4"
+    pub audio_start_sec: i64 = 90i64
+    pub audio_duration_sec: i64 = 360i64
+    pub gif_start_sec: i64 = 180i64
+    pub gif_crop: str = ""
+}
+
+@derive(std.Json)
+pub struct CatalogFile {
+    pub version: i32 = 1i32
+    pub tracks: Vec<TrackMeta> = []
+}
+
+@derive(Copy, Eq)
+pub struct FocusTimer {
+    pub active: bool = false
+    pub preset_minutes: u64 = 25u64
+    pub remaining_sec: u64 = 1500u64
+    pub fade_on_complete: bool = true
+    pub completed_sessions: u64 = 0u64
+}
+
+@derive(std.Json)
+pub struct Prefs {
+    pub theme: str = "dark"
+    pub volume_pct: i32 = 68i32
+    pub crossfade_ms: i32 = 2400i32
+    pub glass_opacity_pct: i32 = 82i32
+    pub active_track_id: str = "elysium"
+    pub category_filter: str = "all"
+    pub menubar_only: bool = true
+    pub show_dock_icon: bool = false
+    pub launch_at_login: bool = false
+    pub timer_preset_min: i32 = 25i32
+    pub fade_on_timer_end: bool = true
+    pub repeat_mode: str = "loop_one"
+    pub favorite_ids: Vec<str> = []
+}
+
+pub struct DiagLogEntry {
+    pub seq: u64 = 0u64
+    pub ts_ms: u64 = 0u64
+    pub level: str = "info"
+    pub source: str = "app"
+    pub message: str = ""
+}
+
+pub struct LaunchOptions {
+    pub demo_mode: bool = false
+    pub headless_daemon: bool = false
+    pub ui_qa_dir: str = ""
+    pub socket_path: str = ""
+}
+
+@derive(std.Json)
+pub struct CtlRequest {
+    pub version: i32 = CTL_PROTOCOL_VERSION
+    pub cmd: str = ""
+    pub value: str = ""
+    pub extra: str = ""
+    pub limit: u64 = 0u64
+    pub clear: bool = false
+}
+
+pub fn theme_to_str(t: ThemeMode) -> str {
+    match t {
+        .Dark => "dark"
+        .Light => "light"
+    }
+}
+
+pub fn theme_from_str(s: str) -> ThemeMode {
+    if s == "light" || s == "cloud" { .Light } else { .Dark }
+}
+
+pub fn tab_to_str(t: AppTab) -> str {
+    match t {
+        .Player => "player"
+        .Library => "library"
+        .Science => "science"
+        .Settings => "settings"
+    }
+}
+
+pub fn tab_from_str(s: str) -> Option<AppTab> {
+    match s {
+        "player" | "now" => .Some(.Player)
+        "library" | "tracks" => .Some(.Library)
+        "science" | "research" => .Some(.Science)
+        "settings" | "prefs" => .Some(.Settings)
+        _ => .None
+    }
+}
+
+pub fn category_to_str(c: TrackCategory) -> str {
+    match c {
+        .All => "all"
+        .Ambient => "ambient"
+        .Neuro => "neuro"
+        .Biophilic => "biophilic"
+        .Spectral => "spectral"
+    }
+}
+
+pub fn category_label(c: TrackCategory) -> str {
+    match c {
+        .All => "All"
+        .Ambient => "Ambient"
+        .Neuro => "Neuro"
+        .Biophilic => "Nature"
+        .Spectral => "Noise"
+    }
+}
+
+pub fn category_from_str(s: str) -> TrackCategory {
+    match s {
+        "ambient" => .Ambient
+        "neuro" => .Neuro
+        "biophilic" | "nature" => .Biophilic
+        "spectral" | "noise" => .Spectral
+        _ => .All
+    }
+}
+
+pub fn repeat_to_str(r: RepeatMode) -> str {
+    match r {
+        .LoopOne => "loop_one"
+        .LoopAll => "loop_all"
+    }
+}
+
+pub fn repeat_from_str(s: str) -> RepeatMode {
+    if s == "loop_all" || s == "all" { .LoopAll } else { .LoopOne }
+}
+
+pub fn clamp_volume(pct: i32) -> i32 {
+    if pct < 0i32 { return 0i32 }
+    if pct > 100i32 { return 100i32 }
+    pct
+}
+
+pub fn clamp_glass_pct(pct: i32) -> i32 {
+    if pct < 20i32 { return 20i32 }
+    if pct > 100i32 { return 100i32 }
+    pct
+}
+
+pub fn clamp_crossfade_ms(ms: i32) -> i32 {
+    if ms < 0i32 { return 0i32 }
+    if ms > 8000i32 { return 8000i32 }
+    ms
+}
+
+pub fn clamp_timer_minutes(mins: i32) -> i32 {
+    if mins < 1i32 { return 1i32 }
+    if mins > 180i32 { return 180i32 }
+    mins
+}
+
+pub fn start_focus_timer(mut t: FocusTimer, minutes: u64) {
+    let clamped = if minutes < 1u64 { 1u64 } else if minutes > 180u64 { 180u64 } else { minutes }
+    t.active = true
+    t.preset_minutes = clamped
+    t.remaining_sec = clamped * 60u64
+}
+
+pub fn stop_focus_timer(mut t: FocusTimer) {
+    t.active = false
+    t.remaining_sec = t.preset_minutes * 60u64
+}
+
+/// Advances the focus timer by `elapsed_sec`. Returns true on exact transition to zero.
+pub fn tick_focus_timer(mut t: FocusTimer, elapsed_sec: u64) -> bool {
+    if !t.active || elapsed_sec == 0u64 { return false }
+    if elapsed_sec >= t.remaining_sec {
+        t.remaining_sec = 0u64
+        t.active = false
+        t.completed_sessions += 1u64
+        return true
+    }
+    t.remaining_sec -= elapsed_sec
+    false
+}
+
+pub fn format_mmss(total_sec: u64) -> str {
+    let mins = total_sec / 60u64
+    let secs = total_sec % 60u64
+    let m_pad = if mins < 10u64 { "0$mins" } else { "$mins" }
+    let s_pad = if secs < 10u64 { "0$secs" } else { "$secs" }
+    "$m_pad:$s_pad"
+}
+
+priv fn hex_nibble(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
+    if b >= 'a' && b <= 'f' { return .Some((b - 'a' + 10u8).to_u32()) }
+    if b >= 'A' && b <= 'F' { return .Some((b - 'A' + 10u8).to_u32()) }
+    .None
+}
+
+/// Parses `#RRGGBB` or `RRGGBB` into a 24-bit RGB integer, returning `fallback` on bad input.
+pub fn parse_hex_rgb(hex: str, fallback: u32) -> u32 {
+    let start: u64 = if hex.starts_with("#") { 1u64 } else { 0u64 }
+    if hex.len() != start + 6u64 { return fallback }
+    let acc: u32 = 0u32
+    for i in 0u64..6u64 {
+        let .Some(n) = hex_nibble(hex.byte(start + i)) else { return fallback }
+        acc = (acc << 4u32) | n
+    }
+    acc
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out: Vec<u8> = []
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            out.push(b + 32u8)
+        } else {
+            out.push(b)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}

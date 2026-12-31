@@ -1,0 +1,92 @@
+namespace ambiance
+
+priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("Ambiance v${APP_VERSION} — Calm scientifically-backed focus audio player\n\n")?
+    std.sys.Stdio.write_out("Usage:\n")?
+    std.sys.Stdio.write_out("  ambiance tracks [category] [query]  List curated focus tracks\n")?
+    std.sys.Stdio.write_out("  ambiance info <id|ix>               Inspect track scientific metadata\n")?
+    std.sys.Stdio.write_out("  ambiance favorite <id>              Toggle favorite track in prefs\n")?
+    std.sys.Stdio.write_out("  ambiance prefs                      Show normalized user preferences\n")?
+    std.sys.Stdio.write_out("  ambiance --version                  Print version\n")?
+    std.sys.Stdio.write_out("  ambiance --help                     Show this help\n")?
+}
+
+priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() == 0u64 {
+        print_usage()?
+        return 0u8
+    }
+    let cmd = args[0]
+    if cmd == "--version" || cmd == "-V" {
+        std.sys.Stdio.write_out("ambiance ${APP_VERSION}\n")?
+        return 0u8
+    }
+    if cmd == "tracks" {
+        let cat = if args.len() > 1u64 { category_from_str(args[1]) } else { TrackCategory.All }
+        let query = if args.len() > 2u64 { args[2] } else { "" }
+        let tracks = load_catalog("")
+        let prefs = load_prefs()
+        let hits = filter_track_indices(tracks, cat, query)
+        for i in 0u64..hits.len() {
+            let ix = hits[i]
+            let t = tracks[ix]
+            let star = if is_favorite(prefs, t.id) { "*" } else { " " }
+            let num = ix + 1u64
+            let label = category_label(category_from_str(t.category))
+            std.sys.Stdio.write_out(
+                "${star} ${num}. ${t.title} — ${t.artist} [${label}] (${t.listening_level})\n"
+            )?
+        }
+        return 0u8
+    }
+    if cmd == "info" && args.len() > 1u64 {
+        let tracks = load_catalog("")
+        let .Some(ix) = find_track_index(tracks, args[1]) else {
+            std.sys.Stdio.eprintln("track not found: ${args[1]}")
+            return 1u8
+        }
+        let t = tracks[ix]
+        let nxt = tracks[next_track_index(ix, tracks.len())]
+        let prv = tracks[prev_track_index(ix, tracks.len())]
+        let rgb = parse_hex_rgb(t.accent_hex, 0x9ab0c4u32)
+        let audio = resolve_track_file(t.id, "m4a", "")
+        let gif = resolve_track_file(t.id, "gif", "")
+        let timer = FocusTimer {}
+        start_focus_timer(mut timer, 25u64)
+        let _ = tick_focus_timer(mut timer, 0u64)
+        stop_focus_timer(mut timer)
+        let preset_fmt = format_mmss(timer.remaining_sec)
+        std.sys.Stdio.write_out("${t.title} (${t.id}) — ${t.artist}\n")?
+        std.sys.Stdio.write_out("  Subtitle:  ${t.subtitle}\n")?
+        std.sys.Stdio.write_out("  Mechanism: ${t.mechanism}\n")?
+        std.sys.Stdio.write_out("  Citations: ${t.citations}\n")?
+        std.sys.Stdio.write_out("  Level:     ${t.listening_level} · ${t.headphones_note}\n")?
+        std.sys.Stdio.write_out("  Accent:    ${t.accent_hex} (0x${rgb}) · Focus block: ${preset_fmt}\n")?
+        std.sys.Stdio.write_out("  Media:     audio=${audio} gif=${gif}\n")?
+        std.sys.Stdio.write_out("  Neighbors: prev=${prv.id} next=${nxt.id}\n")?
+        return 0u8
+    }
+    if cmd == "favorite" && args.len() > 1u64 {
+        let prefs = load_prefs()
+        let added = toggle_favorite(mut prefs, args[1])
+        let _ = save_prefs(prefs)
+        let status = if added { "added" } else { "removed" }
+        std.sys.Stdio.write_out("favorite ${status}: ${args[1]}\n")?
+        return 0u8
+    }
+    if cmd == "prefs" {
+        let prefs = normalize_prefs(load_prefs())
+        std.sys.Stdio.write_out("${std.json.encode<Prefs>(prefs)}\n")?
+        return 0u8
+    }
+    print_usage()?
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_cli(std.os.args()) catch {
+            std.sys.IoError { .. } => 1u8
+        }
+    }
+}
