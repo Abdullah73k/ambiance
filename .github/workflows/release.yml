@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override (e.g. 0.1.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  BLOOD_VERSION: "0.0.28"
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve and validate release version
+        id: resolve
+        run: |
+          set -euo pipefail
+          pkg_ver="$(tr -d ' \t\r\n' < VERSION)"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            ver="${{ inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            ver="${GITHUB_REF#refs/tags/v}"
+            if [ "$ver" != "$pkg_ver" ]; then
+              echo "error: tag ($ver) does not match VERSION ($pkg_ver)" >&2
+              exit 1
+            fi
+          else
+            ver="$pkg_ver"
+          fi
+          ver="${ver#v}"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
+
+  release-macos-arm64:
+    needs: meta
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cache Blood toolchain
+        id: blood-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.blood
+          key: blood-macos-arm64-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ver="${BLOOD_VERSION}"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="blood-${ver}-macos-arm64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+          curl -fsSL "${base}/${archive}" -o "${tmp}/${archive}"
+          curl -fsSL "${base}/SHA256SUMS.txt" -o "${tmp}/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  ${archive}$" SHA256SUMS.txt > archive.sha256 && shasum -a 256 -c archive.sha256)
+          mkdir -p "$HOME/.blood/toolchains/v${ver}" "$HOME/.blood/bin"
+          tar -xzf "${tmp}/${archive}" -C "$HOME/.blood/toolchains/v${ver}"
+          ln -sfn "$HOME/.blood/toolchains/v${ver}/blood" "$HOME/.blood/bin/blood"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Blood packages & verify checks
+        run: |
+          blood pkg fetch
+          ./scripts/check
+
+      - name: Package macOS release (.zip, .dmg, SHA256SUMS.txt)
+        env:
+          AMBIANCE_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          python3 -m pip install --quiet pillow
+          ./scripts/release-macos.sh --out-dir dist/release
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/release/*
+
+  publish:
+    needs: [meta, release-macos-arm64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: release-assets
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.meta.outputs.tag }}"
+          VER="${{ needs.meta.outputs.version }}"
+          gh release create "$TAG" release-assets/* \
+            --title "Ambiance v${VER}" \
+            --notes "Native Blood macOS menu-bar ambient focus player (v${VER}). Run \`./scripts/fetch-tracks.sh\` after installing to populate the 10 curated focus audio loops and moving GIF thumbnails."

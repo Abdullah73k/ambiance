@@ -1,0 +1,12 @@
+[Unit]
+Description=Ambiance Focus Audio Daemon
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/ambiance --headless-daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

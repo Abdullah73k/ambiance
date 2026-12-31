@@ -1,0 +1,119 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: "0.0.28"
+  WGPU_VERSION: "v29.0.1.1"
+
+jobs:
+  check-macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Blood toolchain
+        id: blood-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.blood
+          key: blood-macos-arm64-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ver="${BLOOD_VERSION}"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="blood-${ver}-macos-arm64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+          curl -fsSL "${base}/${archive}" -o "${tmp}/${archive}"
+          curl -fsSL "${base}/SHA256SUMS.txt" -o "${tmp}/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  ${archive}$" SHA256SUMS.txt > archive.sha256 && shasum -a 256 -c archive.sha256)
+          mkdir -p "$HOME/.blood/toolchains/v${ver}" "$HOME/.blood/bin"
+          tar -xzf "${tmp}/${archive}" -C "$HOME/.blood/toolchains/v${ver}"
+          ln -sfn "$HOME/.blood/toolchains/v${ver}/blood" "$HOME/.blood/bin/blood"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Blood packages
+        run: blood pkg fetch
+
+      - name: Run static checks, unit tests, and E2E suite
+        run: ./scripts/check
+
+  check-linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BLOOD_CC: clang-19
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build & graphics dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang-19 lld-19 unzip \
+            mesa-vulkan-drivers libvulkan1 \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
+            libharfbuzz-dev libfontconfig1-dev libfreetype-dev libdbus-1-dev
+
+      - name: Install wgpu-native ${{ env.WGPU_VERSION }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/${WGPU_VERSION}/wgpu-linux-x86_64-release.zip" -o "$tmp/wgpu.zip"
+          unzip -q "$tmp/wgpu.zip" -d "$tmp/wgpu"
+          sudo mkdir -p /usr/local/include/webgpu /usr/local/lib
+          sudo cp -a "$tmp/wgpu/include/webgpu/"* /usr/local/include/webgpu/
+          sudo cp -a "$tmp/wgpu/lib/libwgpu_native.so" /usr/local/lib/
+          sudo ldconfig
+
+      - name: Cache Blood toolchain
+        id: blood-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.blood
+          key: blood-linux-x86_64-${{ env.BLOOD_VERSION }}
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ver="${BLOOD_VERSION}"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="blood-${ver}-linux-x86_64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+          curl -fsSL "${base}/${archive}" -o "${tmp}/${archive}"
+          curl -fsSL "${base}/SHA256SUMS.txt" -o "${tmp}/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  ${archive}$" SHA256SUMS.txt > archive.sha256 && sha256sum -c archive.sha256)
+          mkdir -p "$HOME/.blood/toolchains/v${ver}" "$HOME/.blood/bin"
+          tar -xzf "${tmp}/${archive}" -C "$HOME/.blood/toolchains/v${ver}"
+          ln -sfn "$HOME/.blood/toolchains/v${ver}/blood" "$HOME/.blood/bin/blood"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Blood packages
+        run: blood pkg fetch
+
+      - name: Run static checks, unit tests, and E2E suite
+        run: ./scripts/check
