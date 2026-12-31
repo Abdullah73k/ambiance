@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.blood text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.m text eol=lf
+*.png binary
+*.gif binary
+*.icns binary
+*.m4a binary

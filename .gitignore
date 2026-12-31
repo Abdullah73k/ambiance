@@ -1,0 +1,14 @@
+.blood/
+.blood-store/
+.build/
+dist/
+media/
+*.o
+*.a
+*.dylib
+*.so
+*.DS_Store
+__pycache__/
+*.pyc
+/ambiance
+/tmp/
