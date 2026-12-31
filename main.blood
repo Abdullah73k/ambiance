@@ -7,11 +7,12 @@ priv fn print_usage() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("  ambiance info <id|ix>               Inspect track scientific metadata\n")?
     std.sys.Stdio.write_out("  ambiance favorite <id>              Toggle favorite track in prefs\n")?
     std.sys.Stdio.write_out("  ambiance prefs                      Show normalized user preferences\n")?
+    std.sys.Stdio.write_out("  ambiance doctor                     Verify native audio, media, and socket health\n")?
     std.sys.Stdio.write_out("  ambiance --version                  Print version\n")?
     std.sys.Stdio.write_out("  ambiance --help                     Show this help\n")?
 }
 
-priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn run_cli(args: Vec<str>) -> u8 needs { BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if args.len() == 0u64 {
         print_usage()?
         return 0u8
@@ -79,12 +80,51 @@ priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.S
         std.sys.Stdio.write_out("${std.json.encode<Prefs>(prefs)}\n")?
         return 0u8
     }
+    if cmd == "doctor" {
+        PlatformSys.set_headless(1i32)
+        let res_dir = platform_bundle_resources_dir()
+        let sock = ctl_default_socket_path()
+        let tracks = load_catalog(res_dir)
+        let audio_ready: u64 = 0u64
+        let gif_ready: u64 = 0u64
+        for i in 0u64..tracks.len() {
+            if !resolve_track_file(tracks[i].id, "m4a", res_dir).is_empty() { audio_ready += 1u64 }
+            if !resolve_track_file(tracks[i].id, "gif", res_dir).is_empty() { gif_ready += 1u64 }
+        }
+        let _ = AudioSys.init(1i32)
+        let _ = audio_play_track_file("", 65i32, 0i32, true)
+        audio_set_volume_pct(65i32, 0i32)
+        audio_sync_now_playing("Elysium", "Eternal Depth", "Ambient", true)
+        let playing = AudioSys.is_playing()
+        AudioSys.stop(0i32)
+        AudioSys.shutdown()
+        updater_init("Abdullah73k/ambiance", APP_VERSION)
+        let upd_ver = updater_latest_version()
+        let upd_msg = updater_message()
+        let login_on = PlatformSys.launch_at_login_get() == 1i32
+        let anchor_ok = platform_tray_anchor(380.0, 560.0) is .Some(_)
+        platform_tray_update(TrayStatus {})
+        let _ = ctl_server_poll_next()
+        let _ = ctl_server_respond(0u64, "{}")
+        let _ = ctl_client_call("/nonexistent-ambiance-probe.sock", "{}", 10i32)
+        let _ = ctl_server_start("")
+        CtlSys.server_stop()
+        let _ = platform_open_url("")
+        std.sys.Stdio.write_out("Ambiance doctor (v${APP_VERSION}):\n")?
+        std.sys.Stdio.write_out("  Bundle resources: ${res_dir}\n")?
+        std.sys.Stdio.write_out("  Control socket:   ${sock}\n")?
+        std.sys.Stdio.write_out("  Tracks catalog:   ${tracks.len()} tracks (audio: ${audio_ready}/${tracks.len()}, gifs: ${gif_ready}/${tracks.len()})\n")?
+        std.sys.Stdio.write_out("  Demo audio ok:    ${playing == 1i32}\n")?
+        std.sys.Stdio.write_out("  Updater:          v${upd_ver} (${upd_msg})\n")?
+        std.sys.Stdio.write_out("  Launch at login:  ${login_on} · anchor=${anchor_ok}\n")?
+        return 0u8
+    }
     print_usage()?
     0u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, BufSys, WakeSys, AudioSys, PlatformSys, CtlSys, UpdaterSys } {
         run_cli(std.os.args()) catch {
             std.sys.IoError { .. } => 1u8
         }

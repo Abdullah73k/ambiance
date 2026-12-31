@@ -1,0 +1,219 @@
+namespace ambiance
+
+pub const TRAY_NONE: i32 = 0i32
+pub const TRAY_TOGGLE_PANEL: i32 = 1i32
+pub const TRAY_SHOW_PANEL: i32 = 2i32
+pub const TRAY_HIDE_PANEL: i32 = 3i32
+pub const TRAY_TOGGLE_PLAY: i32 = 4i32
+pub const TRAY_NEXT_TRACK: i32 = 5i32
+pub const TRAY_PREV_TRACK: i32 = 6i32
+pub const TRAY_QUIT: i32 = 7i32
+
+pub const CTL_ERR_OK: i32 = 0i32
+pub const CTL_ERR_NOT_RUNNING: i32 = 1i32
+pub const CTL_ERR_IO: i32 = 2i32
+pub const CTL_ERR_TIMEOUT: i32 = 3i32
+pub const CTL_ERR_PATH: i32 = 4i32
+
+pub const UPD_IDLE: i32 = 0i32
+pub const UPD_CHECKING: i32 = 1i32
+pub const UPD_UP_TO_DATE: i32 = 2i32
+pub const UPD_AVAILABLE: i32 = 3i32
+pub const UPD_ERROR: i32 = 4i32
+
+pub extern service BufSys {
+    fn len(handle: u64) -> u64 = "amb_buf_len";
+    fn copy(handle: u64, @ptr mut dst: [u8], cap: u64) -> u64 = "amb_buf_copy";
+    fn free(handle: u64) -> () = "amb_buf_free";
+}
+
+pub extern service WakeSys {
+    fn init() -> i32 = "amb_wake_init";
+    fn fd() -> i32 = "amb_wake_fd";
+    fn notify() -> () = "amb_wake_notify";
+    fn drain() -> () = "amb_wake_drain";
+    fn wait_ms(timeout_ms: i32) -> i32 = "amb_wake_wait_ms";
+    fn term_requested() -> i32 = "amb_wake_term_requested";
+    fn shutdown() -> () = "amb_wake_shutdown";
+}
+
+pub extern service AudioSys {
+    fn init(demo_mode: i32) -> i32 = "amb_audio_init";
+    fn shutdown() -> () = "amb_audio_shutdown";
+    fn play_file(path: std.ffi.CStr, volume: f32, crossfade_ms: i32, loop_forever: i32) -> i32 = "amb_audio_play_file";
+    fn pause() -> () = "amb_audio_pause";
+    fn resume() -> () = "amb_audio_resume";
+    fn stop(fade_ms: i32) -> () = "amb_audio_stop";
+    fn set_volume(volume: f32, ramp_ms: i32) -> () = "amb_audio_set_volume";
+    fn is_playing() -> i32 = "amb_audio_is_playing";
+    fn level_rms() -> f32 = "amb_audio_level_rms";
+    fn position_sec() -> f64 = "amb_audio_position_sec";
+    fn duration_sec() -> f64 = "amb_audio_duration_sec";
+    fn set_now_playing(title: std.ffi.CStr, artist: std.ffi.CStr, subtitle: std.ffi.CStr, playing: i32) -> () = "amb_audio_set_now_playing";
+}
+
+pub extern service PlatformSys {
+    fn set_headless(headless: i32) -> () = "amb_ui_set_headless";
+    fn acquire_instance_lock() -> i32 = "amb_ui_acquire_instance_lock";
+    fn release_instance_lock() -> () = "amb_ui_release_instance_lock";
+    fn tray_init() -> i32 = "amb_ui_tray_init";
+    fn tray_update(panel_visible: i32, playing: i32, track_title: std.ffi.CStr, timer_text: std.ffi.CStr) -> () = "amb_ui_tray_update";
+    fn tray_poll_action() -> i32 = "amb_ui_tray_poll_action";
+    fn tray_shutdown() -> () = "amb_ui_tray_shutdown";
+    fn tray_anchor_origin(panel_w: f32, panel_h: f32, mut out_x: f32, mut out_y: f32) -> i32 = "amb_ui_tray_anchor_origin";
+    fn install_app_hooks() -> () = "amb_ui_install_app_hooks";
+    fn set_dock_visible(visible: i32) -> () = "amb_ui_set_dock_visible";
+    fn bundle_resources_dir() -> u64 = "amb_ui_bundle_resources_dir";
+    fn launch_at_login_get() -> i32 = "amb_ui_launch_at_login_get";
+    fn launch_at_login_set(enabled: i32) -> i32 = "amb_ui_launch_at_login_set";
+    fn open_url(url: std.ffi.CStr) -> i32 = "amb_ui_open_url";
+}
+
+pub extern service CtlSys {
+    fn default_socket_path() -> u64 = "amb_ctl_default_socket_path";
+    fn server_start(socket_path: std.ffi.CStr) -> i32 = "amb_ctl_server_start";
+    fn server_stop() -> () = "amb_ctl_server_stop";
+    fn server_poll(mut out_req_id: u64) -> u64 = "amb_ctl_server_poll";
+    fn server_respond(req_id: u64, resp_json: std.ffi.CStr) -> i32 = "amb_ctl_server_respond";
+    fn client_call(socket_path: std.ffi.CStr, req_json: std.ffi.CStr, timeout_ms: i32, mut out_err: i32) -> u64 = "amb_ctl_client_call";
+}
+
+pub extern service UpdaterSys {
+    fn init(repo: std.ffi.CStr, current_version: std.ffi.CStr) -> () = "amb_updater_init";
+    fn check() -> i32 = "amb_updater_check";
+    fn state() -> i32 = "amb_updater_state";
+    fn progress() -> i32 = "amb_updater_progress";
+    fn latest_version() -> u64 = "amb_updater_latest_version";
+    fn message() -> u64 = "amb_updater_message";
+    fn shutdown() -> () = "amb_updater_shutdown";
+}
+
+/// Copies a native `amb_buf` handle into a Blood `str` and always releases the handle.
+pub fn take_buf_str(handle: u64) -> str needs { BufSys } {
+    if handle == 0u64 { return "" }
+    defer BufSys.free(handle)
+    let n = BufSys.len(handle)
+    if n == 0u64 { return "" }
+    let buf: Vec<u8> = Vec.filled(n, 0u8)
+    let got = BufSys.copy(handle, mut buf.view_of_mut(), n)
+    if got == 0u64 { return "" }
+    std.text.from_utf8_slice(buf.view_of()[0..got]) ?? ""
+}
+
+pub fn audio_play_track_file(path: str, volume_pct: i32, crossfade_ms: i32, loop_forever: bool) -> bool needs { AudioSys } {
+    let vol = clamp_volume(volume_pct).to_f32() / 100.0
+    provide { std.mem.Arena } {
+        let cp = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return false }
+        AudioSys.play_file(cp, vol, clamp_crossfade_ms(crossfade_ms), if loop_forever { 1i32 } else { 0i32 }) == 0i32
+    }
+}
+
+pub fn audio_set_volume_pct(volume_pct: i32, ramp_ms: i32) needs { AudioSys } {
+    let vol = clamp_volume(volume_pct).to_f32() / 100.0
+    AudioSys.set_volume(vol, ramp_ms)
+}
+
+pub fn audio_sync_now_playing(title: str, artist: str, subtitle: str, playing: bool) needs { AudioSys } {
+    provide { std.mem.Arena } {
+        let ct = std.ffi.CStr.from_str(title) catch { std.Malformed { .. } => return }
+        let ca = std.ffi.CStr.from_str(artist) catch { std.Malformed { .. } => return }
+        let cs = std.ffi.CStr.from_str(subtitle) catch { std.Malformed { .. } => return }
+        AudioSys.set_now_playing(ct, ca, cs, if playing { 1i32 } else { 0i32 })
+    }
+}
+
+pub fn platform_bundle_resources_dir() -> str needs { BufSys, PlatformSys } {
+    take_buf_str(PlatformSys.bundle_resources_dir())
+}
+
+pub struct TrayStatus {
+    pub panel_visible: bool = false
+    pub playing: bool = false
+    pub track_title: str = ""
+    pub timer_text: str = ""
+}
+
+pub fn platform_tray_update(st: TrayStatus) needs { PlatformSys } {
+    provide { std.mem.Arena } {
+        let ct = std.ffi.CStr.from_str(st.track_title) catch { std.Malformed { .. } => return }
+        let ctm = std.ffi.CStr.from_str(st.timer_text) catch { std.Malformed { .. } => return }
+        PlatformSys.tray_update(
+            if st.panel_visible { 1i32 } else { 0i32 },
+            if st.playing { 1i32 } else { 0i32 },
+            ct,
+            ctm
+        )
+    }
+}
+
+pub fn platform_tray_anchor(panel_w: f32, panel_h: f32) -> Option<(f32, f32)> needs { PlatformSys } {
+    let ox: f32 = 0.0
+    let oy: f32 = 0.0
+    if PlatformSys.tray_anchor_origin(panel_w, panel_h, mut ox, mut oy) == 0i32 {
+        return .Some((ox, oy))
+    }
+    .None
+}
+
+pub fn platform_open_url(url: str) -> bool needs { PlatformSys } {
+    provide { std.mem.Arena } {
+        let cu = std.ffi.CStr.from_str(url) catch { std.Malformed { .. } => return false }
+        PlatformSys.open_url(cu) == 0i32
+    }
+}
+
+pub fn ctl_default_socket_path() -> str needs { BufSys, CtlSys } {
+    take_buf_str(CtlSys.default_socket_path())
+}
+
+pub fn ctl_server_start(socket_path: str) -> i32 needs { CtlSys } {
+    provide { std.mem.Arena } {
+        let cp = std.ffi.CStr.from_str(socket_path) catch { std.Malformed { .. } => return -1i32 }
+        CtlSys.server_start(cp)
+    }
+}
+
+pub fn ctl_server_poll_next() -> Option<(u64, str)> needs { BufSys, CtlSys } {
+    let req_id: u64 = 0u64
+    let h = CtlSys.server_poll(mut req_id)
+    if h == 0u64 || req_id == 0u64 {
+        if h != 0u64 { BufSys.free(h) }
+        return .None
+    }
+    let body = take_buf_str(h)
+    .Some((req_id, move body))
+}
+
+pub fn ctl_server_respond(req_id: u64, resp_json: str) -> bool needs { CtlSys } {
+    provide { std.mem.Arena } {
+        let cr = std.ffi.CStr.from_str(resp_json) catch { std.Malformed { .. } => return false }
+        CtlSys.server_respond(req_id, cr) == 0i32
+    }
+}
+
+pub fn ctl_client_call(socket_path: str, req_json: str, timeout_ms: i32) -> (i32, str) needs { BufSys, CtlSys } {
+    provide { std.mem.Arena } {
+        let cp = std.ffi.CStr.from_str(socket_path) catch { std.Malformed { .. } => return (CTL_ERR_PATH, "") }
+        let cr = std.ffi.CStr.from_str(req_json) catch { std.Malformed { .. } => return (CTL_ERR_IO, "") }
+        let err: i32 = CTL_ERR_IO
+        let h = CtlSys.client_call(cp, cr, timeout_ms, mut err)
+        let resp = take_buf_str(h)
+        (err, move resp)
+    }
+}
+
+pub fn updater_init(repo: str, current_version: str) needs { UpdaterSys } {
+    provide { std.mem.Arena } {
+        let cr = std.ffi.CStr.from_str(repo) catch { std.Malformed { .. } => return }
+        let cv = std.ffi.CStr.from_str(current_version) catch { std.Malformed { .. } => return }
+        UpdaterSys.init(cr, cv)
+    }
+}
+
+pub fn updater_latest_version() -> str needs { BufSys, UpdaterSys } {
+    take_buf_str(UpdaterSys.latest_version())
+}
+
+pub fn updater_message() -> str needs { BufSys, UpdaterSys } {
+    take_buf_str(UpdaterSys.message())
+}
