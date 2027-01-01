@@ -110,24 +110,29 @@ assert_json "ctl timer stop" "$OUT" 'd["ok"] is True and d["timer_active"] is Fa
 OUT="$(run_ctl glass 75)"
 assert_json "ctl glass 75" "$OUT" 'd["ok"] is True and d["glass_opacity_pct"] == 75'
 
-# 4. Inspect all 4 views in Dark (Mist) and Light (Cloud) themes asserting lint_findings == 0
-for th in dark light; do
-    OUT="$(run_ctl theme "$th")"
-    assert_json "ctl theme $th" "$OUT" "d['ok'] is True and d['theme'] == '$th'"
-    for v in player library science settings; do
-        OUT="$(run_ctl view "$v")"
-        assert_json "ctl view $v ($th)" "$OUT" "d['ok'] is True and d['view'] == '$v'"
-        INS="$(run_ctl inspect)"
-        assert_json "ctl inspect ($v $th)" "$INS" \
-            "d['ok'] is True and d['view'] == '$v' and d['theme'] == '$th' and d['lint_findings'] == 0 and d['node_count'] > 8"
+# 4. Inspect all 4 views across OpenCode & Sakura schemes in Dark & Light modes asserting lint_findings == 0
+for sc in opencode sakura vesper; do
+    OUT="$(run_ctl scheme "$sc")"
+    assert_json "ctl scheme $sc" "$OUT" "d['ok'] is True and d['scheme'] == '$sc'"
+    for th in dark light; do
+        OUT="$(run_ctl theme "$th")"
+        assert_json "ctl theme $th ($sc)" "$OUT" "d['ok'] is True and d['theme'] == '$th' and d['scheme'] == '$sc'"
+        for v in player library science settings; do
+            OUT="$(run_ctl view "$v")"
+            assert_json "ctl view $v ($sc $th)" "$OUT" "d['ok'] is True and d['view'] == '$v'"
+            INS="$(run_ctl inspect)"
+            assert_json "ctl inspect ($v $sc $th)" "$INS" \
+                "d['ok'] is True and d['view'] == '$v' and d['theme'] == '$th' and d['scheme'] == '$sc' and d['lint_findings'] == 0 and d['node_count'] > 8"
+        done
     done
 done
 
 # 5. Retina 2x screenshot verification (required on macOS)
+OUT="$(run_ctl scheme opencode)"
 OUT="$(run_ctl theme dark)"
 OUT="$(run_ctl view player)"
 OUT="$(run_ctl play elysium)"
-SHOT_PATH="$TMP_DIR/e2e-player-mist.png"
+SHOT_PATH="$TMP_DIR/e2e-player-opencode.png"
 set +e
 SHOT_OUT="$(run_ctl screenshot "$SHOT_PATH")"
 SHOT_RC=$?
@@ -138,13 +143,13 @@ if [ "$(uname -s)" = "Darwin" ]; then
         exit 1
     fi
     assert_json "ctl screenshot (Retina 2x)" "$SHOT_OUT" \
-        'd["ok"] is True and d["width"] >= 760 and d["height"] >= 1140 and d["lint_findings"] == 0'
+        'd["ok"] is True and d["width"] == 680 and d["height"] == 896 and d["lint_findings"] == 0'
     python3 - "$SHOT_PATH" <<'PY'
 import struct, sys
 data = open(sys.argv[1], "rb").read()
 assert data[:8] == b"\x89PNG\r\n\x1a\n", "invalid PNG signature"
 w, h = struct.unpack(">II", data[16:24])
-assert w >= 760 and h >= 1140, (w, h)
+assert w == 680 and h == 896, (w, h)
 print(f"  [PASS] Retina PNG verified: {w}x{h} ({len(data)} bytes)")
 PY
 else

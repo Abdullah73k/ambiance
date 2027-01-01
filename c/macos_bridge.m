@@ -151,6 +151,8 @@ void amb_ui_release_instance_lock(void) {
 @interface AmbianceTray : NSObject
 @property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, strong) NSMenu *contextMenu;
+@property (nonatomic, strong) NSImage *iconIdle;
+@property (nonatomic, strong) NSImage *iconPlaying;
 @property (nonatomic, assign) BOOL panelVisible;
 @property (nonatomic, assign) BOOL playing;
 @property (nonatomic, copy)   NSString *trackTitle;
@@ -252,11 +254,11 @@ void amb_ui_release_instance_lock(void) {
     [menu addItem:quitItem];
 }
 
-- (void)refreshButton {
-    NSStatusBarButton *btn = self.statusItem.button;
-    if (!btn) return;
+- (NSImage *)cachedIconForPlaying:(BOOL)playing {
+    NSImage *cached = playing ? self.iconPlaying : self.iconIdle;
+    if (cached) return cached;
 
-    NSString *iconName = self.playing ? @"menubar-active@2x" : @"menubar@2x";
+    NSString *iconName = playing ? @"menubar-active@2x" : @"menubar@2x";
     NSString *iconPath = [[NSBundle mainBundle] pathForResource:iconName
                                                          ofType:@"png"
                                                     inDirectory:@"icons"];
@@ -264,11 +266,23 @@ void amb_ui_release_instance_lock(void) {
     if (img) {
         img.size = NSMakeSize(18.0, 18.0);
     } else {
-        NSString *sym = self.playing ? @"cloud.fill" : @"cloud";
+        NSString *sym = playing ? @"cloud.fill" : @"cloud";
         img = [NSImage imageWithSystemSymbolName:sym accessibilityDescription:@"Ambiance"];
     }
     if (img) {
         img.template = YES;
+        if (playing) self.iconPlaying = img;
+        else self.iconIdle = img;
+    }
+    return img;
+}
+
+- (void)refreshButton {
+    NSStatusBarButton *btn = self.statusItem.button;
+    if (!btn) return;
+
+    NSImage *img = [self cachedIconForPlaying:self.playing];
+    if (img && btn.image != img) {
         btn.image = img;
     }
 

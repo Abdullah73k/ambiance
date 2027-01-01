@@ -240,10 +240,11 @@ pub fn filter_track_indices(tracks: Vec<TrackMeta>, cat: TrackCategory, query: s
 }
 
 priv fn parse_u64_strict(s: str) -> Option<u64> {
-    if s.is_empty() { return .None }
+    let bytes: [u8] = s
+    if bytes.len() == 0u64 { return .None }
     let acc: u64 = 0u64
-    for i in 0u64..s.len() {
-        let b = s.byte(i)
+    for i in 0u64..bytes.len() {
+        let b = bytes[i]
         if b < '0' || b > '9' { return .None }
         acc = acc * 10u64 + (b - '0').to_u64()
     }

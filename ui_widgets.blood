@@ -1,80 +1,42 @@
 namespace ambiance
 
-pub fn glass_card<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    p: UiPalette,
-    pad: ui.Insets,
-    gap: f32,
-    body: |mut ui.View<Msg>| -> ()
-) {
-    let st = v.style(ui.Style {
-        bg: .Some(p.surface)
-        border_w: 1.0
-        border: .Some(p.border)
-        radius: 16.0
-        corners: .Rounded
-        pad
-        glass: .Surface
-        glass_rim: .Some(calm_glass_rim(p))
-    })
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap, style: st }, body)
+/// OpenCode V2 spring curves (critically damped, swift, zero cheesy bounce).
+pub const OC_SEGMENT_SPRING: motion.Spring = motion.Spring { duration: 0.16, bounce: 0.0 }
+pub const OC_SWITCH_SPRING: motion.Spring = motion.Spring { duration: 0.14, bounce: 0.0 }
+pub const OC_SLIDER_TOKEN: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.16, bounce: 0.0 },
+    exit: motion.Spring { duration: 0.16, bounce: 0.0 }
+}
+pub const OC_FADE_SPRING: motion.Spring = motion.Spring { duration: 0.18, bounce: 0.0 }
+
+/// Subtle 1pt OpenCode hairline divider (`--v2-border-border-muted`).
+pub fn oc_hairline<Msg>(mut v: ui.View<Msg>, key: str, p: UiPalette) {
+    let st = v.style(ui.Style { bg: .Some(p.border_muted) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
 }
 
-pub fn whisper_pill<Msg>(
+/// OpenCode V2 ghost icon button (`24..30pt` square, `6px` radius, borderless and quiet at rest).
+pub fn oc_icon_button<Msg>(
     mut v: ui.View<Msg>,
     key: str,
-    label: str,
+    symbol: str,
+    box_pt: f32,
+    icon_pt: f32,
     active: bool,
     p: UiPalette,
     move msg: Msg
 ) {
-    let bg = if active { p.pill_active } else { p.pill_bg }
-    let hover = if active { p.pill_active } else { p.surface_hover }
-    let ink = if active { p.text } else { p.muted }
-    let rim = if active { p.accent_rim } else { p.border_soft }
+    let ink = if active { p.accent } else { p.icon_muted }
     let st = v.style(ui.Style {
-        bg: .Some(bg)
-        hover_bg: .Some(hover)
-        pressed_bg: .Some(p.surface_pressed)
-        border_w: 1.0
-        border: .Some(rim)
-        color: .Some(ink)
-        radius: 999.0
-        corners: .Capsule
-        pad: ui.Insets.xy(9.0, 5.0)
-        font: ui.Font.sized(11.5, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
-    })
-    v.button_styled(key, label, st, move msg)
-}
-
-pub fn symbol_circle_button<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    symbol: str,
-    size_pt: f32,
-    icon_pt: f32,
-    primary: bool,
-    p: UiPalette,
-    move msg: Msg
-) {
-    let bg = if primary { p.primary_bg } else { p.pill_bg }
-    let hover = if primary { p.primary_hover } else { p.surface_hover }
-    let pressed = if primary { p.primary_pressed } else { p.surface_pressed }
-    let ink = if primary { p.primary_ink } else { p.icon }
-    let st = v.style(ui.Style {
-        bg: .Some(bg)
-        hover_bg: .Some(hover)
-        pressed_bg: .Some(pressed)
-        border_w: if primary { 0.0 } else { 1.0 }
-        border: if primary { .None } else { .Some(p.border_soft) }
-        radius: size_pt * 0.5
-        corners: .Circle
-        glass: if primary { .Pill } else { .Flat }
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.overlay_hover)
+        pressed_bg: .Some(p.overlay_pressed)
+        radius: 6.0
+        corners: .Rounded
     })
     v.row(key, ui.Box {
-        w: .Fixed { pt: size_pt },
-        h: .Fixed { pt: size_pt },
+        w: .Fixed { pt: box_pt },
+        h: .Fixed { pt: box_pt },
         align: .Center,
         justify: .Center,
         style: st
@@ -84,80 +46,479 @@ pub fn symbol_circle_button<Msg>(
     }
 }
 
-pub fn mist_breathing_ribbon<Msg>(
+/// OpenCode V2 subtle surface-active icon button for view mode toggles (e.g. Science info view).
+pub fn oc_mode_icon_button<Msg>(
     mut v: ui.View<Msg>,
     key: str,
-    rms: f32,
-    phase: u64,
-    playing: bool,
+    symbol: str,
+    box_pt: f32,
+    icon_pt: f32,
+    active: bool,
+    p: UiPalette,
+    move msg: Msg
+) {
+    let bg = if active { p.layer_02 } else { ui.Color.clear() }
+    let ink = if active { p.text_base } else { p.icon_muted }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        hover_bg: .Some(p.overlay_hover)
+        pressed_bg: .Some(p.overlay_pressed)
+        border_w: if active { 1.0 } else { 0.0 }
+        border: if active { .Some(p.border_base) } else { .None }
+        radius: 6.0
+        corners: .Rounded
+    })
+    v.row(key, ui.Box {
+        w: .Fixed { pt: box_pt },
+        h: .Fixed { pt: box_pt },
+        align: .Center,
+        justify: .Center,
+        style: st
+    }) { mut v =>
+        v.on_click(move msg)
+        v.system_symbol("ic", symbol, icon_pt + 4.0, icon_pt, 1u8, ui.IconTint.Color { color: ink })
+    }
+}
+
+/// OpenCode V2 contrast primary transport button (`bg-inverse` with `text-inverse` icon).
+pub fn oc_contrast_icon_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    symbol: str,
+    box_pt: f32,
+    icon_pt: f32,
+    p: UiPalette,
+    move msg: Msg
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.contrast_bg)
+        hover_bg: .Some(p.contrast_hover)
+        pressed_bg: .Some(p.contrast_pressed)
+        radius: 8.0
+        corners: .Rounded
+        shadow_blur: 3.0
+        shadow_dy: 1.0
+        shadow_alpha: if p.dark { 0.35 } else { 0.16 }
+    })
+    v.row(key, ui.Box {
+        w: .Fixed { pt: box_pt },
+        h: .Fixed { pt: box_pt },
+        align: .Center,
+        justify: .Center,
+        style: st
+    }) { mut v =>
+        v.on_click(move msg)
+        v.system_symbol("ic", symbol, icon_pt + 4.0, icon_pt, 1u8, ui.IconTint.Color { color: p.contrast_ink })
+    }
+}
+
+@derive(Copy, Eq)
+pub enum ButtonTone {
+    Ghost
+    Neutral
+    Accent
+    Contrast
+    Danger
+}
+
+/// OpenCode V2 small button (`24pt` height, `4px` radius, matching `button-v2[data-size="small"]`).
+pub fn oc_small_button<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    tone: ButtonTone,
+    p: UiPalette,
+    move msg: Msg
+) {
+    let (bg, hbg, pbg, border_w, border, ink, weight) = match tone {
+        .Ghost => (
+            ui.Color.clear(),
+            p.overlay_hover,
+            p.overlay_pressed,
+            0.0f32,
+            Option<ui.Color>.None,
+            p.text_muted,
+            ui.FACE_REGULAR
+        )
+        .Neutral => (
+            p.btn_neutral,
+            p.btn_neutral_hover,
+            p.btn_neutral_pressed,
+            1.0f32,
+            Option<ui.Color>.Some(p.border_muted),
+            p.text_base,
+            ui.FACE_MEDIUM
+        )
+        .Accent => (
+            p.accent_soft,
+            p.accent.with_alpha(0.22),
+            p.accent.with_alpha(0.28),
+            1.0f32,
+            Option<ui.Color>.Some(p.accent_rim),
+            p.accent,
+            ui.FACE_MEDIUM
+        )
+        .Contrast => (
+            p.contrast_bg,
+            p.contrast_hover,
+            p.contrast_pressed,
+            0.0f32,
+            Option<ui.Color>.None,
+            p.contrast_ink,
+            ui.FACE_MEDIUM
+        )
+        .Danger => (
+            p.btn_neutral,
+            p.btn_neutral_hover,
+            p.btn_neutral_pressed,
+            1.0f32,
+            Option<ui.Color>.Some(p.border_muted),
+            p.danger,
+            ui.FACE_MEDIUM
+        )
+    }
+    let st = v.style(ui.Style {
+        bg: .Some(bg)
+        hover_bg: .Some(hbg)
+        pressed_bg: .Some(pbg)
+        border_w
+        border
+        color: .Some(ink)
+        radius: 5.0
+        corners: .Rounded
+        pad: ui.Insets.xy(8.0, 4.0)
+        font: ui.Font.sized(11.5, weight)
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+/// OpenCode V2 2-segment sliding control (`segmented-control-v2` with spring indicator).
+pub fn oc_segmented_2<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    width: f32,
+    height: f32,
+    selected_ix: u64,
+    l0: str,
+    move m0: Msg,
+    l1: str,
+    move m1: Msg,
     p: UiPalette
 ) {
-    let bar_count: u64 = 16u64
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, gap: 5.0, align: .Center, justify: .Center }) { mut v =>
-        for i in 0u64..bar_count {
-            let fi = i.to_f32()
-            let center_dist = (fi - 7.5) / 7.5
-            let envelope = 1.0 - center_dist * center_dist * 0.62
-            let wave = if playing {
-                let t = (phase.to_f32() * 0.35 + fi * 0.68)
-                let turns = t / 6.2831853
-                let frac = turns - turns.to_i64().to_f32()
-                let u = if frac < 0.0 { frac + 1.0 } else { frac }
-                let tri = if u < 0.5 { u * 2.0 } else { (1.0 - u) * 2.0 }
-                0.35 + 0.65 * tri
-            } else {
-                0.22
+    let inner_w = width - 4.0
+    let item_w = inner_w * 0.5
+    let track_st = v.style(ui.Style {
+        bg: .Some(p.layer_01)
+        border_w: 1.0
+        border: .Some(p.border_muted)
+        radius: 6.0
+        corners: .Rounded
+        pad: ui.Insets.all(2.0)
+    })
+    let plate_st = v.style(ui.Style {
+        bg: .Some(p.bg_base)
+        border_w: 1.0
+        border: .Some(p.border_base)
+        radius: 4.5
+        corners: .Rounded
+        shadow_blur: if p.dark { 0.0 } else { 2.0 }
+        shadow_dy: if p.dark { 0.0 } else { 0.5 }
+        shadow_alpha: if p.dark { 0.0 } else { 0.08 }
+        transition: .Curve(OC_SEGMENT_SPRING)
+    })
+    let active_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        color: .Some(p.text_base)
+        radius: 4.5
+        font: ui.Font.aligned(11.5, ui.FACE_MEDIUM, .Center)
+    })
+    let idle_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        color: .Some(p.text_muted)
+        hover_color: .Some(p.text_base)
+        radius: 4.5
+        font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Center)
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: track_st }) { mut v =>
+        v.row("rail", ui.Box.fill()) { mut v =>
+            v.decorative()
+            if selected_ix < 2u64 {
+                v.spacer("lead", .Fixed { pt: selected_ix.to_f32() * item_w }, .Fill)
+                v.rect("plate", ui.Box { w: .Fixed { pt: item_w }, h: .Fill, style: plate_st })
             }
-            let energy = if playing { 0.32 + rms * 0.95 } else { 0.16 }
-            let h_pt = 4.0 + envelope * wave * energy * 16.0
-            let clamped_h = if h_pt < 4.0 { 4.0 } else if h_pt > 20.0 { 20.0 } else { h_pt }
-            let alpha = if playing { 0.35 + envelope * 0.52 } else { 0.22 }
-            let bar_st = v.style(ui.Style {
-                bg: .Some(p.accent.with_alpha(alpha))
-                radius: 3.0
-                corners: .Capsule
-            })
-            v.rect("b${i}", ui.Box { w: .Fixed { pt: 4.0 }, h: .Fixed { pt: clamped_h }, style: bar_st })
+        }
+        v.row("items", ui.Box.fill()) { mut v =>
+            v.button_box("s0", l0, .Fixed { pt: item_w }, .Fill, if selected_ix == 0u64 { active_st } else { idle_st }, move m0)
+            v.button_box("s1", l1, .Fixed { pt: item_w }, .Fill, if selected_ix == 1u64 { active_st } else { idle_st }, move m1)
         }
     }
 }
 
-pub fn soft_switch<Msg>(
+/// OpenCode V2 3-segment sliding control (`segmented-control-v2` with spring indicator).
+pub fn oc_segmented_3<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    width: f32,
+    height: f32,
+    selected_ix: u64,
+    l0: str,
+    move m0: Msg,
+    l1: str,
+    move m1: Msg,
+    l2: str,
+    move m2: Msg,
+    p: UiPalette
+) {
+    let inner_w = width - 4.0
+    let item_w = inner_w / 3.0
+    let track_st = v.style(ui.Style {
+        bg: .Some(p.layer_01)
+        border_w: 1.0
+        border: .Some(p.border_muted)
+        radius: 6.0
+        corners: .Rounded
+        pad: ui.Insets.all(2.0)
+    })
+    let plate_st = v.style(ui.Style {
+        bg: .Some(p.bg_base)
+        border_w: 1.0
+        border: .Some(p.border_base)
+        radius: 4.5
+        corners: .Rounded
+        shadow_blur: if p.dark { 0.0 } else { 2.0 }
+        shadow_dy: if p.dark { 0.0 } else { 0.5 }
+        shadow_alpha: if p.dark { 0.0 } else { 0.08 }
+        transition: .Curve(OC_SEGMENT_SPRING)
+    })
+    let active_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        color: .Some(p.text_base)
+        radius: 4.5
+        font: ui.Font.aligned(11.5, ui.FACE_MEDIUM, .Center)
+    })
+    let idle_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        color: .Some(p.text_muted)
+        hover_color: .Some(p.text_base)
+        radius: 4.5
+        font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Center)
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: track_st }) { mut v =>
+        v.row("rail", ui.Box.fill()) { mut v =>
+            v.decorative()
+            if selected_ix < 3u64 {
+                v.spacer("lead", .Fixed { pt: selected_ix.to_f32() * item_w }, .Fill)
+                v.rect("plate", ui.Box { w: .Fixed { pt: item_w }, h: .Fill, style: plate_st })
+            }
+        }
+        v.row("items", ui.Box.fill()) { mut v =>
+            v.button_box("s0", l0, .Fixed { pt: item_w }, .Fill, if selected_ix == 0u64 { active_st } else { idle_st }, move m0)
+            v.button_box("s1", l1, .Fixed { pt: item_w }, .Fill, if selected_ix == 1u64 { active_st } else { idle_st }, move m1)
+            v.button_box("s2", l2, .Fixed { pt: item_w }, .Fill, if selected_ix == 2u64 { active_st } else { idle_st }, move m2)
+        }
+    }
+}
+
+/// Exact OpenCode V2 compact rectangular switch (`28x16pt`, `4px` radius, `2px` white thumb, spring motion).
+pub fn oc_switch<Msg>(
     mut v: ui.View<Msg>,
     key: str,
     checked: bool,
     p: UiPalette,
     move msg: Msg
 ) {
-    let track_bg = if checked { p.accent } else { p.pill_bg }
-    let knob_bg = ui.Color.from_rgb(0xffffffu32, 0.96)
-    let track_st = v.style(ui.Style {
-        bg: .Some(track_bg)
-        border_w: 1.0
-        border: .Some(if checked { p.accent_rim } else { p.border })
-        radius: 11.0
-        corners: .Capsule
-        pad: ui.Insets.xy(2.0, 2.0)
+    let track_w: f32 = 28.0
+    let track_h: f32 = 16.0
+    let thumb_sz: f32 = 12.0
+    let left_pad: f32 = if checked { track_w - thumb_sz - 2.0 } else { 2.0 }
+    let right_pad: f32 = track_w - thumb_sz - left_pad
+
+    let base_st = v.style(ui.Style {
+        bg: .Some(p.layer_04)
+        radius: 4.0
+        corners: .Rounded
     })
-    let knob_st = v.style(ui.Style {
-        bg: .Some(knob_bg)
-        radius: 8.0
-        corners: .Circle
+    let on_st = v.style(ui.Style {
+        bg: .Some(p.accent_fill)
+        radius: 4.0
+        corners: .Rounded
+        opacity: if checked { 1.0 } else { 0.0 }
+        transition: .Curve(OC_SWITCH_SPRING)
     })
-    let justify: ui.Justify = if checked { .End } else { .Start }
-    v.row(key, ui.Box {
-        w: .Fixed { pt: 38.0 },
-        h: .Fixed { pt: 22.0 },
-        align: .Center,
-        justify,
-        style: track_st
-    }) { mut v =>
+    let rail_st = v.style(ui.Style {
+        pad: ui.Insets { left: left_pad, top: 2.0, right: right_pad, bottom: 2.0 }
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0xffffffu32, 0.96))
+        radius: 2.0
+        corners: .Rounded
+        shadow_blur: 1.5
+        shadow_dy: 0.5
+        shadow_alpha: 0.25
+        transition: .Curve(OC_SWITCH_SPRING)
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: track_w }, h: .Fixed { pt: track_h }, style: base_st }) { mut v =>
         v.on_click(move msg)
-        v.rect("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob_st })
+        v.describe_switch(checked)
+        v.rect("on", ui.Box { w: .Fill, h: .Fill, style: on_st })
+        v.row("rail", ui.Box { w: .Fill, h: .Fill, align: .Center, style: rail_st }) { mut v =>
+            v.decorative()
+            v.rect("thumb", ui.Box { w: .Fixed { pt: thumb_sz }, h: .Fixed { pt: thumb_sz }, style: thumb_st })
+        }
     }
 }
 
-pub fn card_divider<Msg>(mut v: ui.View<Msg>, key: str, p: UiPalette) {
-    let st = v.style(ui.Style { bg: .Some(p.divider) })
-    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+/// Smooth continuous draggable OpenCode volume slider with sprung fill and thumb tracking.
+pub fn oc_volume_slider(
+    mut v: ui.View<AppMsg>,
+    key: str,
+    width: f32,
+    eff_vol: i32,
+    muted: bool,
+    p: UiPalette
+) {
+    let thumb_sz: f32 = 12.0
+    let target_ratio = clamp_volume(eff_vol).to_f32() / 100.0
+    let shown_ratio = ui.clamp01(v.spring("vol", target_ratio, OC_SLIDER_TOKEN))
+    let travel = width - thumb_sz
+    let thumb_x = travel * shown_ratio
+    let fill_w = if shown_ratio > 0.005 { thumb_x + thumb_sz * 0.5 } else { 0.0 }
+    let fill_col = if muted { p.layer_04 } else { p.accent }
+
+    let hit_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    let track_st = v.style(ui.Style {
+        bg: .Some(p.layer_02)
+        radius: 2.0
+        corners: .Capsule
+        clip_children: true
+    })
+    let fill_st = v.style(ui.Style {
+        bg: .Some(fill_col)
+        radius: 2.0
+        corners: .Capsule
+        opacity: if shown_ratio > 0.005 { 1.0 } else { 0.0 }
+    })
+    let thumb_row_st = v.style(ui.Style {
+        pad: ui.Insets { left: thumb_x, top: 0.0, right: travel - thumb_x, bottom: 0.0 }
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(if muted { p.text_muted } else { p.text_base })
+        border_w: 1.0
+        border: .Some(p.bg_base)
+        radius: thumb_sz * 0.5
+        corners: .Circle
+        shadow_blur: 2.0
+        shadow_dy: 0.5
+        shadow_alpha: if p.dark { 0.32 } else { 0.18 }
+    })
+
+    v.stack(key, ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 22.0 } }) { mut v =>
+        let step_up = clamp_volume(eff_vol + 5i32)
+        let step_dn = clamp_volume(eff_vol - 5i32)
+        v.button_box("hit", "", .Fill, .Fill, hit_st, .SetVolume(step_up))
+        v.describe_label("Volume")
+        v.describe_u64(0u8, eff_vol.to_u64())
+        v.on_key(.Right, ui.Mods {}, .SetVolume(step_up))
+        v.on_key(.Up, ui.Mods {}, .SetVolume(step_up))
+        v.on_key(.Left, ui.Mods {}, .SetVolume(step_dn))
+        v.on_key(.Down, ui.Mods {}, .SetVolume(step_dn))
+        v.on_drag(|ev: ui.DragEvent| -> Option<AppMsg> {
+            if ev.kind is .Cancel { return .None }
+            let span = ev.rect.w - thumb_sz
+            let raw_r = if span > 0.0 {
+                (ev.x - ev.rect.x - thumb_sz * 0.5) / span
+            } else {
+                0.0
+            }
+            let next_pct = std.f32.round(ui.clamp01(raw_r) * 100.0).to_i32()
+            if next_pct == eff_vol { .None } else { .Some(.SetVolume(next_pct)) }
+        })
+        v.stack("vis", ui.Box.fill()) { mut v =>
+            v.decorative()
+            v.row("tr_row", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.row("track", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: track_st }) { mut v =>
+                    v.rect("fill", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st })
+                }
+            }
+            v.row("th_row", ui.Box { w: .Fill, h: .Fill, align: .Center, style: thumb_row_st }) { mut v =>
+                v.rect("thumb", ui.Box { w: .Fixed { pt: thumb_sz }, h: .Fixed { pt: thumb_sz }, style: thumb_st })
+            }
+        }
+    }
+}
+
+/// GPU-native vector ambient activity spectrum (`v.canvas`, zero extra layout nodes).
+pub fn oc_audio_canvas<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    width: f32,
+    height: f32,
+    rms: f32,
+    phase: u64,
+    playing: bool,
+    p: UiPalette
+) {
+    let bars: u64 = 28u64
+    let step = width / bars.to_f32()
+    let cy = height * 0.5
+    let max_half = (height - 2.0) * 0.5
+    let accent = p.accent
+    let idle_col = p.border_base
+    let ph = phase.to_f32() * 0.28
+
+    v.canvas(key, ui.Size { w: width, h: height }) { mut c, _t =>
+        for i in 0u64..bars {
+            let fi = i.to_f32()
+            let norm = (fi - 13.5) / 13.5
+            let env = 1.0 - norm * norm * 0.72
+            let x = step * (fi + 0.5)
+            if playing {
+                let w1 = fast_wave(ph + fi * 0.52)
+                let w2 = fast_wave(ph * 0.65 - fi * 0.31)
+                let wave = 0.32 + 0.68 * ((w1 * 0.6 + w2 * 0.4 + 1.0) * 0.5)
+                let energy = 0.28 + ui.clamp01(rms) * 0.88
+                let half = 1.2 + env * wave * energy * (max_half - 1.2)
+                let alpha = 0.30 + env * 0.62
+                let st = ui.canvas.StrokeStyle {
+                    width: 2.0
+                    ink: accent.with_alpha(alpha)
+                    caps: ui.CAP_ROUND
+                    drift: .Breathe { period_ns: 2_200_000_000u64, low: 0.76 }
+                }
+                c.line(ui.canvas.Pt.new(x, cy - half), ui.canvas.Pt.new(x, cy + half), st)
+            } else {
+                let half: f32 = 1.0 + env * 0.8
+                let st = ui.canvas.StrokeStyle {
+                    width: 2.0
+                    ink: idle_col
+                    caps: ui.CAP_ROUND
+                }
+                c.line(ui.canvas.Pt.new(x, cy - half), ui.canvas.Pt.new(x, cy + half), st)
+            }
+        }
+    }
+}
+
+/// OpenCode V2 left-accent-bar callout (`card.css` style: subtle borderless surface + 2pt vertical accent bar).
+pub fn oc_accent_callout<Msg>(
+    mut v: ui.View<Msg>,
+    key: str,
+    p: UiPalette,
+    body: |mut ui.View<Msg>| -> ()
+) {
+    let wrap_st = v.style(ui.Style {
+        bg: .Some(p.layer_01)
+        radius: 6.0
+        corners: .Rounded
+        pad: ui.Insets { left: 10.0, top: 10.0, right: 12.0, bottom: 10.0 }
+    })
+    let bar_st = v.style(ui.Style {
+        bg: .Some(p.accent)
+        radius: 1.0
+        corners: .Capsule
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: wrap_st }) { mut v =>
+        v.rect("bar", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fill, style: bar_st })
+        v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }, body)
+    }
 }

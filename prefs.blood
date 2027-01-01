@@ -16,19 +16,23 @@ pub fn prefs_file_path() -> str needs { std.sys.Env } {
 }
 
 pub fn normalize_prefs(raw: Prefs) -> Prefs {
-    let favs: Vec<str> = []
+    let favs = Vec.with_capacity<str>(raw.favorite_ids.len())
     for i in 0u64..raw.favorite_ids.len() {
         let item = raw.favorite_ids[i].trim()
         if !item.is_empty() {
             favs.push(move item)
         }
     }
-    let theme_norm = theme_to_str(theme_from_str(raw.theme))
-    let cat_norm = category_to_str(category_from_str(raw.category_filter))
-    let rep_norm = repeat_to_str(repeat_from_str(raw.repeat_mode))
-    let active_id = if raw.active_track_id.trim().is_empty() { "elysium" } else { raw.active_track_id.trim() }
+    let theme_norm = theme_to_str(theme_from_str(ascii_lower(raw.theme.trim())))
+    let scheme_val = scheme_from_str(ascii_lower(raw.scheme.trim())) ?? ThemeScheme.Opencode
+    let scheme_norm = scheme_to_str(scheme_val)
+    let cat_norm = category_to_str(category_from_str(ascii_lower(raw.category_filter.trim())))
+    let rep_norm = repeat_to_str(repeat_from_str(ascii_lower(raw.repeat_mode.trim())))
+    let active_trimmed = raw.active_track_id.trim()
+    let active_id = if active_trimmed.is_empty() { "elysium" } else { active_trimmed }
     Prefs {
         theme: move theme_norm,
+        scheme: move scheme_norm,
         volume_pct: clamp_volume(raw.volume_pct),
         crossfade_ms: clamp_crossfade_ms(raw.crossfade_ms),
         glass_opacity_pct: clamp_glass_pct(raw.glass_opacity_pct),
@@ -74,7 +78,7 @@ pub fn is_favorite(prefs: Prefs, track_id: str) -> bool {
 }
 
 pub fn toggle_favorite(mut prefs: Prefs, track_id: str) -> bool {
-    let kept: Vec<str> = []
+    let kept = Vec.with_capacity<str>(prefs.favorite_ids.len() + 1u64)
     let removed = false
     for i in 0u64..prefs.favorite_ids.len() {
         if prefs.favorite_ids[i] == track_id {

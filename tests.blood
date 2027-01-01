@@ -1,5 +1,20 @@
 namespace ambiance
 
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_palette_and_math_check() -> u32 {
+    let acc: u32 = 0u32
+    for i in 0u64..THEME_SCHEME_COUNT {
+        let sc = ALL_THEME_SCHEMES[i]
+        let dk = ui_palette(sc, .Dark, 96i32, true)
+        let lt = ui_palette(sc, .Light, 96i32, true)
+        acc = acc ^ dk.bg_base_rgb ^ lt.accent_rgb
+    }
+    let rgb = parse_hex_rgb("#f26cb2", 0u32)
+    let nxt = next_track_index(9u64, 10u64)
+    let prv = prev_track_index(0u64, 10u64)
+    acc ^ rgb ^ nxt.to_u32() ^ prv.to_u32()
+}
+
 test "builtin catalog has 10 unique scientifically backed tracks" {
     let tracks = builtin_catalog()
     assert tracks.len() == 10u64
@@ -78,9 +93,10 @@ test "focus timer countdown and completion" {
     assert timer.remaining_sec == 1500u64
 }
 
-test "prefs normalization and favorites toggle" {
+test "prefs normalization, schemes, and favorites toggle" {
     let raw = Prefs {
         theme: "cloud",
+        scheme: "SAKURA",
         volume_pct: 140i32,
         crossfade_ms: -200i32,
         glass_opacity_pct: 5i32,
@@ -91,6 +107,7 @@ test "prefs normalization and favorites toggle" {
     }
     let norm = normalize_prefs(raw)
     assert norm.theme == "light"
+    assert norm.scheme == "sakura"
     assert norm.volume_pct == 100i32
     assert norm.crossfade_ms == 0i32
     assert norm.glass_opacity_pct == 20i32
@@ -147,27 +164,74 @@ test "native demo audio engine and wake pipe lifecycle" {
     }
 }
 
-test "procedural cloud animation bank and frame stepping" {
-    let bank = build_procedural_cloud_bank("elysium", 0xc8a97eu32, true)
-    assert bank.width == THUMB_FALLBACK_W
-    assert bank.height == THUMB_FALLBACK_H
-    assert bank.frames.len() == 16u64
-    assert bank.frames[0].pixels.len() == (THUMB_FALLBACK_W.to_u64() * THUMB_FALLBACK_H.to_u64() * 4u64)
+test "single-buffer streaming procedural gif player advances and releases cleanly" {
+    let player = gif_player_procedural("elysium", 0x161616u32, 0xa2bcffu32, true)
+    assert player.loaded
+    assert player.width == THUMB_FALLBACK_W
+    assert player.height == THUMB_FALLBACK_H
+    assert player.fallback_pixels.len() == (THUMB_FALLBACK_W.to_u64() * THUMB_FALLBACK_H.to_u64() * 4u64)
 
-    let changed = advance_gif_bank(mut bank, 1_000_000_000u64, true)
+    let changed = gif_player_advance(mut player, 1_000_000_000u64, true)
     assert changed
-    bank.gpu_dirty = false
-    assert !advance_gif_bank(mut bank, 1_050_000_000u64, true)
-    assert advance_gif_bank(mut bank, 1_200_000_000u64, true)
-    assert bank.frame_ix == 1u64
+    player.gpu_dirty = false
+    assert !gif_player_advance(mut player, 1_050_000_000u64, true)
+    assert gif_player_advance(mut player, 1_200_000_000u64, true)
+    assert player.frame_seq == 1u64
+
+    gif_player_release(mut player)
+    assert !player.loaded
+    assert player.fallback_pixels.len() == 0u64
 }
 
-test "glass knobs and mist/cloud palette contrast" {
-    let dk = ui_palette(.Dark, 82i32, 0xc8a97eu32, true)
-    let lt = ui_palette(.Light, 82i32, 0xc8a97eu32, true)
-    assert dk.dark
-    assert !lt.dark
-    let knobs = build_glass_knobs(.Dark, 82i32, 0xc8a97eu32)
-    assert knobs.corner_radius == 22.0
-    assert knobs.tint_rgb == 0xc8a97eu32
+test "opencode v2 theme schemes are zero-allocation and round-trip cleanly" {
+    let check_val = zero_alloc_palette_and_math_check()
+    assert check_val != 0u32
+
+    let oc = ui_palette(.Opencode, .Dark, 96i32, true)
+    assert oc.dark
+    assert oc.bg_base_rgb == 0x161616u32
+    assert oc.accent_rgb == 0xa2bcffu32
+
+    let sak_dark = ui_palette(.Sakura, .Dark, 96i32, true)
+    assert sak_dark.bg_base_rgb == 0x24141fu32
+    assert sak_dark.accent_rgb == 0xf26cb2u32
+
+    let sak_light = ui_palette(.Sakura, .Light, 96i32, true)
+    assert !sak_light.dark
+    assert sak_light.bg_base_rgb == 0xfde8f0u32
+    assert sak_light.accent_rgb == 0xc22575u32
+
+    assert scheme_from_str("sakura") == .Some(.Sakura)
+    assert scheme_from_str("oc-2") == .Some(.Opencode)
+    assert scheme_from_str("flexoki") == .Some(.Flexoki)
+    assert next_scheme(.Flexoki) == .Opencode
+
+    let knobs = build_glass_knobs(.Sakura, .Dark, 96i32)
+    assert knobs.corner_radius == 14.0
+    assert knobs.tint_rgb == 0x24141fu32
+}
+
+test "strict layout lint passes with zero findings across all views and themes" {
+    let s = AppState { qa_instant_motion: true, headless_mode: true }
+    seed_demo_state(mut s)
+    let scene = ui.Scene.open<AppMsg>(1024u64, PANEL_W, PANEL_H)
+    scene.prefer(.Instant)
+    let fake = ui.FakeShell {}
+
+    let tabs: [AppTab; 4] = [.Player, .Library, .Science, .Settings]
+    let modes: [ThemeMode; 2] = [.Dark, .Light]
+    let schemes: [ThemeScheme; 3] = [.Opencode, .Sakura, .Vesper]
+    for si in 0u64..3u64 {
+        for mi in 0u64..2u64 {
+            for ti in 0u64..4u64 {
+                s.scheme = schemes[si]
+                s.theme = modes[mi]
+                s.tab = tabs[ti]
+                scene.invalidate()
+                let _ = scene.step_with(s, mut fake, ui.OutlineText {}) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
+                let findings = ui.lint_layout(scene, ui.LayoutLintConfig.strict())
+                assert findings.len() == 0u64
+            }
+        }
+    }
 }

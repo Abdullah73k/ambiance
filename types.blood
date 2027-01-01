@@ -11,6 +11,31 @@ pub enum ThemeMode {
 }
 
 @derive(Copy, Eq, Show)
+pub enum ThemeScheme {
+    Opencode
+    Sakura
+    Vesper
+    Tokyonight
+    Catppuccin
+    Rosepine
+    Nord
+    Flexoki
+}
+
+pub const THEME_SCHEME_COUNT: u64 = 8u64
+
+pub const ALL_THEME_SCHEMES: [ThemeScheme; 8] = [
+    ThemeScheme.Opencode,
+    ThemeScheme.Sakura,
+    ThemeScheme.Vesper,
+    ThemeScheme.Tokyonight,
+    ThemeScheme.Catppuccin,
+    ThemeScheme.Rosepine,
+    ThemeScheme.Nord,
+    ThemeScheme.Flexoki
+]
+
+@derive(Copy, Eq, Show)
 pub enum AppTab {
     Player
     Library
@@ -71,9 +96,10 @@ pub struct FocusTimer {
 @derive(std.Json)
 pub struct Prefs {
     pub theme: str = "dark"
+    pub scheme: str = "opencode"
     pub volume_pct: i32 = 68i32
     pub crossfade_ms: i32 = 2400i32
-    pub glass_opacity_pct: i32 = 82i32
+    pub glass_opacity_pct: i32 = 96i32
     pub active_track_id: str = "elysium"
     pub category_filter: str = "all"
     pub menubar_only: bool = true
@@ -121,6 +147,63 @@ pub fn theme_from_str(s: str) -> ThemeMode {
     if s == "light" || s == "cloud" { .Light } else { .Dark }
 }
 
+pub fn scheme_to_str(sc: ThemeScheme) -> str {
+    match sc {
+        .Opencode => "opencode"
+        .Sakura => "sakura"
+        .Vesper => "vesper"
+        .Tokyonight => "tokyonight"
+        .Catppuccin => "catppuccin"
+        .Rosepine => "rosepine"
+        .Nord => "nord"
+        .Flexoki => "flexoki"
+    }
+}
+
+pub fn scheme_label(sc: ThemeScheme) -> str {
+    match sc {
+        .Opencode => "OpenCode"
+        .Sakura => "Sakura"
+        .Vesper => "Vesper"
+        .Tokyonight => "Tokyo"
+        .Catppuccin => "Catppuccin"
+        .Rosepine => "Rosé Pine"
+        .Nord => "Nord"
+        .Flexoki => "Flexoki"
+    }
+}
+
+pub fn scheme_from_str(s: str) -> Option<ThemeScheme> {
+    match s {
+        "opencode" | "oc-2" | "oc2" | "default" => .Some(.Opencode)
+        "sakura" => .Some(.Sakura)
+        "vesper" => .Some(.Vesper)
+        "tokyonight" | "tokyo-night" | "tokyo" => .Some(.Tokyonight)
+        "catppuccin" | "mocha" | "latte" => .Some(.Catppuccin)
+        "rosepine" | "rose-pine" | "rose" => .Some(.Rosepine)
+        "nord" => .Some(.Nord)
+        "flexoki" => .Some(.Flexoki)
+        _ => .None
+    }
+}
+
+pub fn scheme_index(sc: ThemeScheme) -> u64 {
+    match sc {
+        .Opencode => 0u64
+        .Sakura => 1u64
+        .Vesper => 2u64
+        .Tokyonight => 3u64
+        .Catppuccin => 4u64
+        .Rosepine => 5u64
+        .Nord => 6u64
+        .Flexoki => 7u64
+    }
+}
+
+pub fn next_scheme(sc: ThemeScheme) -> ThemeScheme {
+    ALL_THEME_SCHEMES[(scheme_index(sc) + 1u64) % THEME_SCHEME_COUNT]
+}
+
 pub fn tab_to_str(t: AppTab) -> str {
     match t {
         .Player => "player"
@@ -134,7 +217,7 @@ pub fn tab_from_str(s: str) -> Option<AppTab> {
     match s {
         "player" | "now" => .Some(.Player)
         "library" | "tracks" => .Some(.Library)
-        "science" | "research" => .Some(.Science)
+        "science" | "research" | "info" => .Some(.Science)
         "settings" | "prefs" => .Some(.Settings)
         _ => .None
     }
@@ -247,20 +330,27 @@ priv fn hex_nibble(b: u8) -> Option<u32> {
 
 /// Parses `#RRGGBB` or `RRGGBB` into a 24-bit RGB integer, returning `fallback` on bad input.
 pub fn parse_hex_rgb(hex: str, fallback: u32) -> u32 {
-    let start: u64 = if hex.starts_with("#") { 1u64 } else { 0u64 }
-    if hex.len() != start + 6u64 { return fallback }
+    let bytes: [u8] = hex
+    let start: u64 = if bytes.len() > 0u64 && bytes[0] == '#' { 1u64 } else { 0u64 }
+    if bytes.len() != start + 6u64 { return fallback }
     let acc: u32 = 0u32
     for i in 0u64..6u64 {
-        let .Some(n) = hex_nibble(hex.byte(start + i)) else { return fallback }
+        let .Some(n) = hex_nibble(bytes[start + i]) else { return fallback }
         acc = (acc << 4u32) | n
     }
     acc
 }
 
 pub fn ascii_lower(s: str) -> str {
-    let out: Vec<u8> = []
-    for i in 0u64..s.len() {
-        let b = s.byte(i)
+    let bytes: [u8] = s
+    let has_upper = for i in 0u64..bytes.len() {
+        let b = bytes[i]
+        if b >= 'A' && b <= 'Z' { break true }
+    } else { false }
+    if !has_upper { return s.clone() }
+    let out = Vec.with_capacity<u8>(bytes.len())
+    for i in 0u64..bytes.len() {
+        let b = bytes[i]
         if b >= 'A' && b <= 'Z' {
             out.push(b + 32u8)
         } else {

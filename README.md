@@ -9,21 +9,21 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/01_player_mist.png" width="260" alt="Ambiance Player (Mist Dark)">
+  <img src="docs/screenshots/01_player_opencode_dark.png" width="240" alt="Ambiance Player (OpenCode Dark)">
   &nbsp;
-  <img src="docs/screenshots/02_library_mist.png" width="260" alt="Ambiance Track Library (Mist Dark)">
+  <img src="docs/screenshots/06_player_sakura_dark.png" width="240" alt="Ambiance Player (Sakura Dark)">
   &nbsp;
-  <img src="docs/screenshots/05_player_cloud.png" width="260" alt="Ambiance Player (Cloud Light)">
+  <img src="docs/screenshots/05_player_opencode_light.png" width="240" alt="Ambiance Player (OpenCode Light)">
 </p>
 
 ---
 
 ## Why Ambiance
 
-Ambiance lives quietly in your macOS menu bar as a borderless Liquid Glass floating panel (`LSUIElement`), playing a curated 10-track library backed by peer-reviewed psychoacoustics, cognitive psychology, and auditory neuroscience—zero lyrics, zero harsh percussion, zero unverified frequency pseudoscience.
+Ambiance lives quietly in your macOS menu bar as a compact (`340×448`) floating panel (`LSUIElement`), playing a curated 10-track library backed by peer-reviewed psychoacoustics, cognitive psychology, and auditory neuroscience—zero lyrics, zero harsh percussion, zero unverified frequency pseudoscience.
 
-- **Translucent Mist & Cloud UI:** Native macOS Liquid Glass (`NSGlassEffectView`) and frosted vibrancy (`NSVisualEffectView`) rendered on Metal via Blood `pkg/ui`, with subtle track-matched mist tinting and RMS-driven breathing visuals.
-- **Moving Thumbnail Loops:** Pure-Blood streaming animated GIF decoding (`pkg/image` `GifReader`) uploaded directly to Metal textures—zero web views, zero Electron.
+- **OpenCode-Styled Minimal UI & 8 Built-In Themes:** Architectural layered surfaces, critically damped `pkg/motion` spring animations (sliding segmented tabs, continuous sprung volume slider, rectangular switches), GPU-native breathing audio canvas, and exact OpenCode V2 Dark/Light themes (`OpenCode`, `Sakura`, `Vesper`, `Tokyo`, `Catppuccin`, `Rosé Pine`, `Nord`, `Flexoki`).
+- **Low-Memory Streaming Moving Loops:** Single-canvas pure-Blood streaming GIF decoding (`pkg/image` `GifReader`) uploaded directly to Metal textures and released immediately when hidden—zero web views, zero Electron, zero idle wakeups.
 - **Gapless Crossfading Audio:** Dual-deck `AVFoundation` engine normalized to `-16 LUFS` with equal-power crossfade, infinite looping, Focus Timer gentle fade-out, and hardware MacBook media keys (`MediaPlayer`).
 - **Agent-First Verification:** Built-in `0600` AF_UNIX control socket (`ambiance ctl`), zero-window `--headless-daemon`, Retina 2x `--ui-qa` rendering, and strict `ui.LayoutLintConfig.strict()` checks (`lint_findings == 0`).
 
@@ -61,7 +61,7 @@ blood pkg fetch
 ./scripts/build-app.sh --bundle-tracks --install --open
 ```
 
-Left-click the cloud icon in your macOS menu bar to toggle the translucent floating player; right-click for quick Play/Pause/Next/Quit actions. Keyboard shortcuts inside the panel: `Space` (play/pause), `Left`/`Right` (switch track), `Cmd+1..4` (switch views), `Esc` (hide panel).
+Left-click the cloud icon in your macOS menu bar to toggle the compact floating player; right-click for quick Play/Pause/Next/Quit actions. Keyboard shortcuts inside the panel: `Space` (play/pause), `Left`/`Right` (switch track), `Cmd+1..4` (switch views), `Cmd+T` (cycle OpenCode themes), `Cmd+D` (toggle Dark/Light), `Esc` (hide panel).
 
 ---
 
@@ -74,6 +74,7 @@ ambiance ctl play kyoto-beta-am
 ambiance ctl volume 60
 ambiance ctl timer 25
 ambiance ctl view science
+ambiance ctl scheme sakura
 ambiance ctl theme light
 ambiance ctl inspect
 ambiance ctl screenshot /tmp/ambiance.png

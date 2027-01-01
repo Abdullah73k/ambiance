@@ -20,7 +20,8 @@ pub struct CtlStatusResp {
     pub panel_visible: bool = true
     pub view: str = "player"
     pub theme: str = "dark"
-    pub glass_opacity_pct: i32 = 82i32
+    pub scheme: str = "opencode"
+    pub glass_opacity_pct: i32 = 96i32
     pub track_count: u64 = 10u64
     pub active_track_id: str = "elysium"
     pub active_track_title: str = "Elysium"
@@ -47,6 +48,7 @@ pub struct CtlInspectResp {
     pub version: i32 = CTL_PROTOCOL_VERSION
     pub view: str = "player"
     pub theme: str = "dark"
+    pub scheme: str = "opencode"
     pub active_track_id: str = ""
     pub node_count: u64 = 0u64
     pub lint_findings: u64 = 0u64
@@ -100,7 +102,8 @@ priv fn ctl_err_json(msg: str) -> str {
 }
 
 priv fn build_status_json(s: AppState) -> str {
-    let tr = active_track(s)
+    let tid = if active_track_index(s) is .Some(ix) { s.tracks[ix].id.clone() } else { "elysium" }
+    let ttitle = if active_track_index(s) is .Some(ix) { s.tracks[ix].title.clone() } else { "Elysium" }
     std.json.encode<CtlStatusResp>(CtlStatusResp {
         ok: true,
         version: CTL_PROTOCOL_VERSION,
@@ -110,10 +113,11 @@ priv fn build_status_json(s: AppState) -> str {
         panel_visible: s.panel_visible,
         view: tab_to_str(s.tab),
         theme: theme_to_str(s.theme),
+        scheme: scheme_to_str(s.scheme),
         glass_opacity_pct: s.prefs.glass_opacity_pct,
         track_count: s.tracks.len(),
-        active_track_id: tr.id.clone(),
-        active_track_title: tr.title.clone(),
+        active_track_id: move tid,
+        active_track_title: move ttitle,
         playing: s.playing,
         muted: s.muted,
         volume_pct: s.prefs.volume_pct,
@@ -125,18 +129,19 @@ priv fn build_status_json(s: AppState) -> str {
 }
 
 priv fn parse_i32_arg(raw: str) -> Option<i32> {
-    let s = raw.trim()
-    if s.is_empty() { return .None }
+    let trimmed = raw.trim()
+    let bytes: [u8] = trimmed
+    if bytes.len() == 0u64 { return .None }
     let neg = false
     let start: u64 = 0u64
-    if s.byte(0u64) == '-' {
+    if bytes[0] == '-' {
         neg = true
         start = 1u64
     }
-    if start >= s.len() { return .None }
+    if start >= bytes.len() { return .None }
     let acc: i64 = 0i64
-    for i in start..s.len() {
-        let b = s.byte(i)
+    for i in start..bytes.len() {
+        let b = bytes[i]
         if b < '0' || b > '9' { return .None }
         acc = acc * 10i64 + (b - '0').to_i64()
         if acc > 1_000_000i64 { return .None }
@@ -146,16 +151,36 @@ priv fn parse_i32_arg(raw: str) -> Option<i32> {
 }
 
 priv fn clone_tracks(tracks: Vec<TrackMeta>) -> Vec<TrackMeta> {
-    let out: Vec<TrackMeta> = []
+    let out = Vec.with_capacity<TrackMeta>(tracks.len())
     for i in 0u64..tracks.len() {
         out.push(clone_track(tracks[i]))
     }
     out
 }
 
+priv fn snapshot_state_for_offscreen(s: AppState) -> AppState {
+    AppState {
+        prefs: normalize_prefs(s.prefs),
+        tracks: clone_tracks(s.tracks),
+        active_index: s.active_index,
+        tab: s.tab,
+        theme: s.theme,
+        scheme: s.scheme,
+        category: s.category,
+        playing: s.playing,
+        muted: s.muted,
+        audio_rms: s.audio_rms,
+        audio_pos_sec: s.audio_pos_sec,
+        timer: s.timer,
+        headless_mode: true,
+        qa_instant_motion: true,
+        upd_message: s.upd_message.clone()
+    }
+}
+
 priv fn inspect_scene_json(s: AppState) -> str needs { ui.WindowHost } {
-    let tr = active_track(s)
-    let scene = ui.Scene.open<AppMsg>(2048u64, PANEL_W, PANEL_H)
+    let tid = if active_track_index(s) is .Some(ix) { s.tracks[ix].id.clone() } else { "elysium" }
+    let scene = ui.Scene.open<AppMsg>(1024u64, PANEL_W, PANEL_H)
     scene.prefer(.Instant)
 
     let win = ui.Window.open(PANEL_W, PANEL_H, "Ambiance Inspect", tokens_theme(s.theme), .Headless { scale: .Retina2x })
@@ -163,29 +188,9 @@ priv fn inspect_scene_json(s: AppState) -> str needs { ui.WindowHost } {
     let findings_txt: Vec<str> = []
     if win.is_open() {
         defer win.close()
-        let copy_s = AppState {
-            prefs: normalize_prefs(s.prefs),
-            tracks: clone_tracks(s.tracks),
-            active_index: s.active_index,
-            tab: s.tab,
-            theme: s.theme,
-            category: s.category,
-            playing: s.playing,
-            muted: s.muted,
-            audio_rms: s.audio_rms,
-            audio_pos_sec: s.audio_pos_sec,
-            timer: s.timer,
-            headless_mode: true,
-            qa_instant_motion: true,
-            upd_message: s.upd_message.clone()
-        }
-        if s.gif_bank.frames.len() > 0u64 {
-            let fix = if s.gif_bank.frame_ix < s.gif_bank.frames.len() { s.gif_bank.frame_ix } else { 0u64 }
-            copy_s.thumb_id = win.upload_image(
-                s.gif_bank.frames[fix].pixels.view_of(),
-                s.gif_bank.width.to_u64(),
-                s.gif_bank.height.to_u64()
-            )
+        let copy_s = snapshot_state_for_offscreen(s)
+        if s.gif_player.loaded {
+            copy_s.thumb_id = gif_player_upload(s.gif_player, ui.ImageId.none(), mut win)
         }
         let kind = scene.step_host_with(copy_s, mut win) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
         let _ = win.present_offscreen(mut scene, kind, false)
@@ -196,7 +201,6 @@ priv fn inspect_scene_json(s: AppState) -> str needs { ui.WindowHost } {
             findings_txt.push("node=${f.node}: ${f.detail}")
         }
     } else {
-        // Portable CPU fallback when a GPU-less Linux container has no Vulkan/Metal display
         let fake = ui.FakeShell {}
         let _ = scene.step_with(s, mut fake, ui.OutlineText {}) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
         node_count = scene.node_count()
@@ -213,7 +217,8 @@ priv fn inspect_scene_json(s: AppState) -> str needs { ui.WindowHost } {
         version: CTL_PROTOCOL_VERSION,
         view: tab_to_str(s.tab),
         theme: theme_to_str(s.theme),
-        active_track_id: tr.id.clone(),
+        scheme: scheme_to_str(s.scheme),
+        active_track_id: move tid,
         node_count,
         lint_findings: count,
         findings: move findings_txt
@@ -230,32 +235,12 @@ priv fn screenshot_scene_json(s: AppState, out_path: str) -> str needs { ui.Wind
     }
     defer win.close()
 
-    let copy_s = AppState {
-        prefs: normalize_prefs(s.prefs),
-        tracks: clone_tracks(s.tracks),
-        active_index: s.active_index,
-        tab: s.tab,
-        theme: s.theme,
-        category: s.category,
-        playing: s.playing,
-        muted: s.muted,
-        audio_rms: s.audio_rms,
-        audio_pos_sec: s.audio_pos_sec,
-        timer: s.timer,
-        headless_mode: true,
-        qa_instant_motion: true,
-        upd_message: s.upd_message.clone()
-    }
-    if s.gif_bank.frames.len() > 0u64 {
-        let fix = if s.gif_bank.frame_ix < s.gif_bank.frames.len() { s.gif_bank.frame_ix } else { 0u64 }
-        copy_s.thumb_id = win.upload_image(
-            s.gif_bank.frames[fix].pixels.view_of(),
-            s.gif_bank.width.to_u64(),
-            s.gif_bank.height.to_u64()
-        )
+    let copy_s = snapshot_state_for_offscreen(s)
+    if s.gif_player.loaded {
+        copy_s.thumb_id = gif_player_upload(s.gif_player, ui.ImageId.none(), mut win)
     }
 
-    let scene = ui.Scene.open<AppMsg>(2048u64, PANEL_W, PANEL_H)
+    let scene = ui.Scene.open<AppMsg>(1024u64, PANEL_W, PANEL_H)
     scene.prefer(.Instant)
     let kind = scene.step_host_with(copy_s, mut win) { st, mut v => draw_app_main(WinId.Main, st, mut v) }
     let _ = win.present_offscreen(mut scene, kind, false)
@@ -293,7 +278,7 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
     }
 
     if cmd == "tracks" {
-        let items: Vec<CtlTrackItem> = []
+        let items = Vec.with_capacity<CtlTrackItem>(s.tracks.len())
         for i in 0u64..s.tracks.len() {
             let t = s.tracks[i]
             items.push(CtlTrackItem {
@@ -324,7 +309,6 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
             s.active_index = ix
             s.prefs.active_track_id = s.tracks[ix].id.clone()
             s.pending_gif_reload = true
-            s.pending_glass_sync = true
             s.dirty_prefs = true
         }
         s.playing = true
@@ -354,7 +338,6 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
             s.playing = true
             s.pending_audio_switch = true
             s.pending_gif_reload = true
-            s.pending_glass_sync = true
             s.dirty_prefs = true
         }
         let _ = ctl_server_respond(req_id, build_status_json(s))
@@ -368,7 +351,6 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
             s.playing = true
             s.pending_audio_switch = true
             s.pending_gif_reload = true
-            s.pending_glass_sync = true
             s.dirty_prefs = true
         }
         let _ = ctl_server_respond(req_id, build_status_json(s))
@@ -418,16 +400,40 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
         return true
     }
 
-    if cmd == "theme" {
+    if cmd == "scheme" {
         let v = ascii_lower(req.value.trim())
-        if v != "dark" && v != "light" && v != "mist" && v != "cloud" {
-            let _ = ctl_server_respond(req_id, ctl_err_json("unknown theme: ${req.value} (use dark|light|mist|cloud)"))
+        let .Some(sc) = scheme_from_str(v) else {
+            let _ = ctl_server_respond(req_id, ctl_err_json("unknown scheme: ${req.value} (use opencode|sakura|vesper|tokyonight|catppuccin|rosepine|nord|flexoki)"))
             return false
         }
-        s.theme = theme_from_str(v)
-        s.prefs.theme = theme_to_str(s.theme)
+        s.scheme = sc
+        s.prefs.scheme = scheme_to_str(sc)
         s.pending_glass_sync = true
-        if !s.gif_bank.from_gif_file { s.pending_gif_reload = true }
+        if !s.gif_player.from_gif_file { s.pending_gif_reload = true }
+        s.dirty_prefs = true
+        let _ = ctl_server_respond(req_id, build_status_json(s))
+        return true
+    }
+
+    if cmd == "theme" {
+        let v = ascii_lower(req.value.trim())
+        if v == "dark" || v == "light" || v == "mist" || v == "cloud" {
+            s.theme = theme_from_str(v)
+            s.prefs.theme = theme_to_str(s.theme)
+        } else if scheme_from_str(v) is .Some(sc) {
+            s.scheme = sc
+            s.prefs.scheme = scheme_to_str(sc)
+            let extra = ascii_lower(req.extra.trim())
+            if extra == "dark" || extra == "light" {
+                s.theme = theme_from_str(extra)
+                s.prefs.theme = theme_to_str(s.theme)
+            }
+        } else {
+            let _ = ctl_server_respond(req_id, ctl_err_json("unknown theme: ${req.value} (use dark|light or opencode|sakura|vesper|tokyonight|catppuccin|rosepine|nord)"))
+            return false
+        }
+        s.pending_glass_sync = true
+        if !s.gif_player.from_gif_file { s.pending_gif_reload = true }
         s.dirty_prefs = true
         let _ = ctl_server_respond(req_id, build_status_json(s))
         return true
@@ -448,7 +454,7 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
     if cmd == "show" {
         s.panel_visible = true
         s.pending_glass_sync = true
-        s.gif_bank.gpu_dirty = true
+        s.pending_gif_reload = true
         let _ = ctl_server_respond(req_id, build_status_json(s))
         return true
     }
@@ -474,18 +480,19 @@ pub fn handle_ctl_request(mut s: AppState, req_id: u64, raw_json: str) -> bool n
             s.diag_logs.clear()
             push_diag_log(mut s, "info", "ctl", "Diagnostic log cleared")
         }
-        let entries: Vec<CtlLogItem> = []
         let total = s.diag_logs.len()
         let start: u64 = if req.limit > 0u64 && total > req.limit { total - req.limit } else { 0u64 }
+        let entries = Vec.with_capacity<CtlLogItem>(total - start)
         for i in start..total {
-            let e = s.diag_logs[i]
-            entries.push(CtlLogItem {
-                seq: e.seq,
-                ts_ms: e.ts_ms,
-                level: e.level.clone(),
-                source: e.source.clone(),
-                message: e.message.clone()
-            })
+            if s.diag_logs.get(i) is .Some(e) {
+                entries.push(CtlLogItem {
+                    seq: e.seq,
+                    ts_ms: e.ts_ms,
+                    level: e.level.clone(),
+                    source: e.source.clone(),
+                    message: e.message.clone()
+                })
+            }
         }
         let resp = std.json.encode<CtlLogsResp>(CtlLogsResp {
             ok: true,
@@ -537,7 +544,7 @@ pub fn run_ctl_cli(args: Vec<str>) -> u8 needs { BufSys, CtlSys, std.sys.Stdio }
     }
 
     if pos.len() == 0u64 {
-        std.sys.Stdio.eprintln("usage: ambiance ctl [--socket PATH] <status|tracks|play|pause|toggle|next|prev|volume|timer|view|theme|glass|inspect|screenshot|logs|show|hide|quit>")
+        std.sys.Stdio.eprintln("usage: ambiance ctl [--socket PATH] <status|tracks|play|pause|toggle|next|prev|volume|timer|view|theme|scheme|glass|inspect|screenshot|logs|show|hide|quit>")
         return 2u8
     }
 

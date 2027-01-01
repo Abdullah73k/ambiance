@@ -60,5 +60,5 @@ Always inspect generated screenshots visually and require `lint_findings == 0` u
 
 1. `./scripts/check` passes with 0 lint findings, all unit tests passing, clean `clang -Werror`, clean privacy scan, and green `./scripts/verify-e2e.sh`.
 2. `./scripts/build-app.sh` produces a cleanly signed `dist/Ambiance.app` with zero non-system dylib dependencies (`otool -L`).
-3. Any UI change has `lint_findings == 0` in both Dark (`Mist`) and Light (`Cloud`) themes across `player`, `library`, `science`, and `settings`, with updated Retina 2x screenshots in `docs/screenshots/` if visuals changed.
+3. Any UI change has `lint_findings == 0` across OpenCode Dark/Light and built-in color schemes (`opencode`, `sakura`, `vesper`, `tokyonight`, `catppuccin`, `rosepine`, `nord`, `flexoki`) in `player`, `library`, `science`, and `settings`, with updated Retina 2x screenshots in `docs/screenshots/` if visuals changed.
 4. `VERSION`, `package.blood`, `types.blood`, and `CHANGELOG.md` versions stay in sync.

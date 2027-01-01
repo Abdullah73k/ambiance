@@ -1,41 +1,417 @@
 namespace ambiance
 
+/// Exact OpenCode V2 semantic palette resolved from `anomalyco/opencode` theme JSONs.
+/// Borrowed by reference across view helpers (no implicit large-struct copies) with zero heap allocations.
 pub struct UiPalette {
     pub dark: bool
+    pub bg_base_rgb: u32
+    pub accent_rgb: u32
 
-    // Atmospheric translucent glass layers
-    pub backdrop: ui.Color
-    pub surface: ui.Color
-    pub surface_hover: ui.Color
-    pub surface_pressed: ui.Color
-    pub surface_subtle: ui.Color
-    pub pill_bg: ui.Color
-    pub pill_active: ui.Color
+    // OpenCode V2 layered architectural surfaces
+    pub bg_base: ui.Color
+    pub bg_deep: ui.Color
+    pub layer_01: ui.Color
+    pub layer_02: ui.Color
+    pub layer_03: ui.Color
+    pub layer_04: ui.Color
 
-    // Whisper hairline borders & dividers
-    pub border: ui.Color
-    pub border_soft: ui.Color
-    pub divider: ui.Color
+    // Interactive state overlays
+    pub overlay_hover: ui.Color
+    pub overlay_pressed: ui.Color
+    pub btn_neutral: ui.Color
+    pub btn_neutral_hover: ui.Color
+    pub btn_neutral_pressed: ui.Color
 
-    // Serene typography & icons
-    pub text: ui.Color
-    pub muted: ui.Color
-    pub subtle: ui.Color
-    pub icon: ui.Color
+    // High-contrast inverse button (Play / Pause & primary actions)
+    pub contrast_bg: ui.Color
+    pub contrast_hover: ui.Color
+    pub contrast_pressed: ui.Color
+    pub contrast_ink: ui.Color
+
+    // Hairline borders & dividers
+    pub border_muted: ui.Color
+    pub border_base: ui.Color
+    pub border_strong: ui.Color
+
+    // Crisp typography & icon ramp
+    pub text_base: ui.Color
+    pub text_muted: ui.Color
+    pub text_faint: ui.Color
+    pub icon_base: ui.Color
     pub icon_muted: ui.Color
 
-    // Track-harmonized muted mist accent
+    // Theme accent & semantic state colors
     pub accent: ui.Color
+    pub accent_fill: ui.Color
+    pub accent_hover: ui.Color
     pub accent_soft: ui.Color
     pub accent_rim: ui.Color
-    pub accent_ink: ui.Color
-
-    // Primary transport glass pill
-    pub primary_bg: ui.Color
-    pub primary_hover: ui.Color
-    pub primary_pressed: ui.Color
-    pub primary_ink: ui.Color
+    pub danger: ui.Color
+    pub success: ui.Color
 }
+
+priv struct SchemeSpec {
+    bg_base: u32
+    bg_deep: u32
+    layer_01: u32
+    layer_02: u32
+    layer_03: u32
+    layer_04: u32
+    text_base: u32
+    text_muted: u32
+    text_faint: u32
+    icon_base: u32
+    icon_muted: u32
+    accent: u32
+    accent_fill: u32
+    accent_hover: u32
+    contrast_bg: u32
+    contrast_ink: u32
+    danger: u32
+    success: u32
+}
+
+priv const DARK_SPECS: [SchemeSpec; 8] = [
+    // 0: OpenCode (oc-2)
+    SchemeSpec {
+        bg_base: 0x161616u32,
+        bg_deep: 0x080808u32,
+        layer_01: 0x242424u32,
+        layer_02: 0x2e2e2eu32,
+        layer_03: 0x3a3a3au32,
+        layer_04: 0x5c5c5cu32,
+        text_base: 0xfafafau32,
+        text_muted: 0xaeaeaeu32,
+        text_faint: 0x808080u32,
+        icon_base: 0xdbdbdbu32,
+        icon_muted: 0x808080u32,
+        accent: 0xa2bcffu32,
+        accent_fill: 0x3b5cf6u32,
+        accent_hover: 0xc3d4fdu32,
+        contrast_bg: 0xfafafau32,
+        contrast_ink: 0x161616u32,
+        danger: 0xf17471u32,
+        success: 0x6bd586u32
+    },
+    // 1: Sakura
+    SchemeSpec {
+        bg_base: 0x24141fu32,
+        bg_deep: 0x170913u32,
+        layer_01: 0x32212cu32,
+        layer_02: 0x3d2b37u32,
+        layer_03: 0x493743u32,
+        layer_04: 0x695562u32,
+        text_base: 0xf9e8f1u32,
+        text_muted: 0xbf97adu32,
+        text_faint: 0x947687u32,
+        icon_base: 0xe6cad9u32,
+        icon_muted: 0x947687u32,
+        accent: 0xf26cb2u32,
+        accent_fill: 0xd13887u32,
+        accent_hover: 0xff85c2u32,
+        contrast_bg: 0xf5bad7u32,
+        contrast_ink: 0x24141fu32,
+        danger: 0xff6b8bu32,
+        success: 0x7ddba6u32
+    },
+    // 2: Vesper
+    SchemeSpec {
+        bg_base: 0x101010u32,
+        bg_deep: 0x060606u32,
+        layer_01: 0x1d1d1du32,
+        layer_02: 0x282828u32,
+        layer_03: 0x353535u32,
+        layer_04: 0x555555u32,
+        text_base: 0xffffffu32,
+        text_muted: 0xb4b4b4u32,
+        text_faint: 0x8f8f8fu32,
+        icon_base: 0xdcdcdcu32,
+        icon_muted: 0x8f8f8fu32,
+        accent: 0xffc799u32,
+        accent_fill: 0xb86628u32,
+        accent_hover: 0xffd8b8u32,
+        contrast_bg: 0xffffffu32,
+        contrast_ink: 0x101010u32,
+        danger: 0xff8080u32,
+        success: 0x99ffe4u32
+    },
+    // 3: Tokyo Night
+    SchemeSpec {
+        bg_base: 0x1a1b26u32,
+        bg_deep: 0x0f0f19u32,
+        layer_01: 0x262733u32,
+        layer_02: 0x31323eu32,
+        layer_03: 0x3c3d4au32,
+        layer_04: 0x5a5b68u32,
+        text_base: 0xc0caf5u32,
+        text_muted: 0x848cb0u32,
+        text_faint: 0x636985u32,
+        icon_base: 0xa9b1d6u32,
+        icon_muted: 0x636985u32,
+        accent: 0x7aa2f7u32,
+        accent_fill: 0x3d63ccu32,
+        accent_hover: 0x9ab8ffu32,
+        contrast_bg: 0xc0caf5u32,
+        contrast_ink: 0x1a1b26u32,
+        danger: 0xf7768eu32,
+        success: 0x9ece6au32
+    },
+    // 4: Catppuccin Mocha
+    SchemeSpec {
+        bg_base: 0x1e1e2eu32,
+        bg_deep: 0x121220u32,
+        layer_01: 0x2a2a3bu32,
+        layer_02: 0x333445u32,
+        layer_03: 0x3e3f50u32,
+        layer_04: 0x5a5a6du32,
+        text_base: 0xcdd6f4u32,
+        text_muted: 0x8e97b3u32,
+        text_faint: 0x6d7389u32,
+        icon_base: 0xbac2deu32,
+        icon_muted: 0x6d7389u32,
+        accent: 0xb4befeu32,
+        accent_fill: 0x6272d6u32,
+        accent_hover: 0xcbd2ffu32,
+        contrast_bg: 0xcdd6f4u32,
+        contrast_ink: 0x1e1e2eu32,
+        danger: 0xf38ba8u32,
+        success: 0xa6e3a1u32
+    },
+    // 5: Rose Pine
+    SchemeSpec {
+        bg_base: 0x191724u32,
+        bg_deep: 0x0e0c16u32,
+        layer_01: 0x262432u32,
+        layer_02: 0x312f3du32,
+        layer_03: 0x3d3b4au32,
+        layer_04: 0x5c5a6au32,
+        text_base: 0xe0def4u32,
+        text_muted: 0x837f9bu32,
+        text_faint: 0x68647au32,
+        icon_base: 0xc5c1ddu32,
+        icon_muted: 0x68647au32,
+        accent: 0xebbcbau32,
+        accent_fill: 0x9b5a68u32,
+        accent_hover: 0xf5d0ceu32,
+        contrast_bg: 0xe0def4u32,
+        contrast_ink: 0x191724u32,
+        danger: 0xeb6f92u32,
+        success: 0x9ccfd8u32
+    },
+    // 6: Nord
+    SchemeSpec {
+        bg_base: 0x2e3440u32,
+        bg_deep: 0x222731u32,
+        layer_01: 0x363c48u32,
+        layer_02: 0x3d434fu32,
+        layer_03: 0x444a57u32,
+        layer_04: 0x565c6au32,
+        text_base: 0xe5e9f0u32,
+        text_muted: 0xa5a9afu32,
+        text_faint: 0x818489u32,
+        icon_base: 0xd8dee9u32,
+        icon_muted: 0x818489u32,
+        accent: 0x88c0d0u32,
+        accent_fill: 0x4c7c94u32,
+        accent_hover: 0x9fd0deu32,
+        contrast_bg: 0xe5e9f0u32,
+        contrast_ink: 0x2e3440u32,
+        danger: 0xd57780u32,
+        success: 0xa3be8cu32
+    },
+    // 7: Flexoki
+    SchemeSpec {
+        bg_base: 0x100f0eu32,
+        bg_deep: 0x060505u32,
+        layer_01: 0x1d1c1bu32,
+        layer_02: 0x282726u32,
+        layer_03: 0x343432u32,
+        layer_04: 0x545452u32,
+        text_base: 0xcecdc3u32,
+        text_muted: 0x7e7d77u32,
+        text_faint: 0x61625cu32,
+        icon_base: 0xb7b5acu32,
+        icon_muted: 0x6f6e69u32,
+        accent: 0xda702cu32,
+        accent_fill: 0xbc5215u32,
+        accent_hover: 0xe8894au32,
+        contrast_bg: 0xcecdc3u32,
+        contrast_ink: 0x100f0eu32,
+        danger: 0xd14d41u32,
+        success: 0x879a39u32
+    }
+]
+
+priv const LIGHT_SPECS: [SchemeSpec; 8] = [
+    // 0: OpenCode (oc-2)
+    SchemeSpec {
+        bg_base: 0xffffffu32,
+        bg_deep: 0xfafafau32,
+        layer_01: 0xf6f6f6u32,
+        layer_02: 0xeeeeeeu32,
+        layer_03: 0xe6e6e6u32,
+        layer_04: 0xd4d4d4u32,
+        text_base: 0x161616u32,
+        text_muted: 0x5c5c5cu32,
+        text_faint: 0x808080u32,
+        icon_base: 0x3a3a3au32,
+        icon_muted: 0x808080u32,
+        accent: 0x3b5cf6u32,
+        accent_fill: 0x3b5cf6u32,
+        accent_hover: 0x0b34f4u32,
+        contrast_bg: 0x161616u32,
+        contrast_ink: 0xffffffu32,
+        danger: 0xb82d35u32,
+        success: 0x198b43u32
+    },
+    // 1: Sakura
+    SchemeSpec {
+        bg_base: 0xfde8f0u32,
+        bg_deep: 0xf8e0e9u32,
+        layer_01: 0xf6dce6u32,
+        layer_02: 0xefd1ddu32,
+        layer_03: 0xe7c6d3u32,
+        layer_04: 0xd8b8c5u32,
+        text_base: 0x301122u32,
+        text_muted: 0x664355u32,
+        text_faint: 0x856776u32,
+        icon_base: 0x4d253au32,
+        icon_muted: 0x856776u32,
+        accent: 0xc22575u32,
+        accent_fill: 0xc22575u32,
+        accent_hover: 0xa61c62u32,
+        contrast_bg: 0x61173du32,
+        contrast_ink: 0xfde8f0u32,
+        danger: 0xc41d46u32,
+        success: 0x1e754cu32
+    },
+    // 2: Vesper
+    SchemeSpec {
+        bg_base: 0xf4f4f4u32,
+        bg_deep: 0xedededu32,
+        layer_01: 0xebebebu32,
+        layer_02: 0xe2e2e2u32,
+        layer_03: 0xdadadau32,
+        layer_04: 0xcbcbcbu32,
+        text_base: 0x101010u32,
+        text_muted: 0x505050u32,
+        text_faint: 0x727272u32,
+        icon_base: 0x2b2b2bu32,
+        icon_muted: 0x727272u32,
+        accent: 0x9c5319u32,
+        accent_fill: 0x9c5319u32,
+        accent_hover: 0x7e4112u32,
+        contrast_bg: 0x101010u32,
+        contrast_ink: 0xf4f4f4u32,
+        danger: 0xc23030u32,
+        success: 0x117e69u32
+    },
+    // 3: Tokyo Night
+    SchemeSpec {
+        bg_base: 0xe1e2e7u32,
+        bg_deep: 0xdadbe0u32,
+        layer_01: 0xd7d8deu32,
+        layer_02: 0xcecfd6u32,
+        layer_03: 0xc6c8cfu32,
+        layer_04: 0xb7b9c1u32,
+        text_base: 0x273153u32,
+        text_muted: 0x576384u32,
+        text_faint: 0x757e9au32,
+        icon_base: 0x374267u32,
+        icon_muted: 0x757e9au32,
+        accent: 0x0660c9u32,
+        accent_fill: 0x0660c9u32,
+        accent_hover: 0x044da3u32,
+        contrast_bg: 0x1f2741u32,
+        contrast_ink: 0xe1e2e7u32,
+        danger: 0xc94060u32,
+        success: 0x587539u32
+    },
+    // 4: Catppuccin Latte
+    SchemeSpec {
+        bg_base: 0xeff1f5u32,
+        bg_deep: 0xe7eaeeu32,
+        layer_01: 0xe5e8eeu32,
+        layer_02: 0xdce0e8u32,
+        layer_03: 0xd3d7e0u32,
+        layer_04: 0xc4c8d1u32,
+        text_base: 0x4c4f69u32,
+        text_muted: 0x686b86u32,
+        text_faint: 0x85879eu32,
+        icon_base: 0x5c5f77u32,
+        icon_muted: 0x85879eu32,
+        accent: 0x5161d4u32,
+        accent_fill: 0x5161d4u32,
+        accent_hover: 0x3e4ec0u32,
+        contrast_bg: 0x25273cu32,
+        contrast_ink: 0xeff1f5u32,
+        danger: 0xd20f39u32,
+        success: 0x40a02bu32
+    },
+    // 5: Rose Pine Dawn
+    SchemeSpec {
+        bg_base: 0xfaf4edu32,
+        bg_deep: 0xf3ede5u32,
+        layer_01: 0xf2ebe2u32,
+        layer_02: 0xe9e1d7u32,
+        layer_03: 0xe1d8ceu32,
+        layer_04: 0xd1c8beu32,
+        text_base: 0x544e75u32,
+        text_muted: 0x716c7eu32,
+        text_faint: 0x8d8998u32,
+        icon_base: 0x575279u32,
+        icon_muted: 0x8d8998u32,
+        accent: 0x31748fu32,
+        accent_fill: 0x31748fu32,
+        accent_hover: 0x286077u32,
+        contrast_bg: 0x282440u32,
+        contrast_ink: 0xfaf4edu32,
+        danger: 0xb4637au32,
+        success: 0x286983u32
+    },
+    // 6: Nord Snow
+    SchemeSpec {
+        bg_base: 0xeceff4u32,
+        bg_deep: 0xe4e8edu32,
+        layer_01: 0xe2e6ecu32,
+        layer_02: 0xd9dde5u32,
+        layer_03: 0xd1d5deu32,
+        layer_04: 0xc2c7d0u32,
+        text_base: 0x2e3440u32,
+        text_muted: 0x656b79u32,
+        text_faint: 0x838793u32,
+        icon_base: 0x3b4252u32,
+        icon_muted: 0x838793u32,
+        accent: 0x4b6d97u32,
+        accent_fill: 0x4b6d97u32,
+        accent_hover: 0x3c5a80u32,
+        contrast_bg: 0x242933u32,
+        contrast_ink: 0xeceff4u32,
+        danger: 0xbf616au32,
+        success: 0x5c7345u32
+    },
+    // 7: Flexoki Paper
+    SchemeSpec {
+        bg_base: 0xfffcf0u32,
+        bg_deep: 0xf8f5e7u32,
+        layer_01: 0xf5f1e3u32,
+        layer_02: 0xede8d9u32,
+        layer_03: 0xe4dfcfu32,
+        layer_04: 0xd4cfc0u32,
+        text_base: 0x100f0fu32,
+        text_muted: 0x6f6e69u32,
+        text_faint: 0x91908du32,
+        icon_base: 0x383734u32,
+        icon_muted: 0x6f6e69u32,
+        accent: 0x205ea6u32,
+        accent_fill: 0x205ea6u32,
+        accent_hover: 0x184c88u32,
+        contrast_bg: 0x110f08u32,
+        contrast_ink: 0xfffcf0u32,
+        danger: 0xaf3029u32,
+        success: 0x66800bu32
+    }
+]
 
 pub fn tokens_theme(mode: ThemeMode) -> ui.tokens.Theme {
     match mode {
@@ -44,105 +420,134 @@ pub fn tokens_theme(mode: ThemeMode) -> ui.tokens.Theme {
     }
 }
 
-pub fn ui_palette(mode: ThemeMode, glass_pct: i32, accent_rgb: u32, headless: bool) -> UiPalette {
-    let g = clamp_glass_pct(glass_pct).to_f32() / 100.0
-    let accent = ui.Color.from_rgb(accent_rgb, 1.0)
+/// Returns `(bg_color, accent_color)` preview swatches for `scheme` in `mode`.
+pub fn scheme_swatch(scheme: ThemeScheme, mode: ThemeMode) -> (ui.Color, ui.Color) {
+    let ix = scheme_index(scheme)
     match mode {
-        .Dark => {
-            // Translucent deep twilight mist over native macOS Liquid Glass
-            let bg_alpha = if headless { 0.98 } else { 0.62 + g * 0.28 }
-            let surf_alpha = if headless { 0.72 } else { 0.36 + g * 0.18 }
-            let mist_base = ui.Color.from_rgb(0x0d121au32, bg_alpha)
-            let mist_tint = ui.Color.mix_srgb(mist_base, accent.with_alpha(bg_alpha), 0.06)
-            UiPalette {
-                dark: true,
-                backdrop: mist_tint,
-                surface: ui.Color.from_rgb(0x161d28u32, surf_alpha),
-                surface_hover: ui.Color.from_rgb(0x1f2837u32, surf_alpha + 0.14),
-                surface_pressed: ui.Color.from_rgb(0x273245u32, surf_alpha + 0.22),
-                surface_subtle: ui.Color.from_rgb(0x111722u32, surf_alpha * 0.90),
-                pill_bg: ui.Color.from_rgb(0xe8f0fau32, 0.07),
-                pill_active: accent.with_alpha(0.22),
-                border: ui.Color.from_rgb(0xe6effau32, 0.11),
-                border_soft: ui.Color.from_rgb(0xe6effau32, 0.07),
-                divider: ui.Color.from_rgb(0xe6effau32, 0.07),
-                text: ui.Color.from_rgb(0xf1f5fau32, 0.96),
-                muted: ui.Color.from_rgb(0x9eabbeu32, 0.90),
-                subtle: ui.Color.from_rgb(0x78879cu32, 0.86),
-                icon: ui.Color.from_rgb(0xe6edf6u32, 0.94),
-                icon_muted: ui.Color.from_rgb(0x8e9cb0u32, 0.86),
-                accent,
-                accent_soft: accent.with_alpha(0.16),
-                accent_rim: accent.with_alpha(0.40),
-                accent_ink: ui.Color.mix_srgb(accent, ui.Color.from_rgb(0xffffffu32, 1.0), 0.42),
-                primary_bg: ui.Color.mix_srgb(accent, ui.Color.from_rgb(0xf6f8fcu32, 1.0), 0.70).with_alpha(0.95),
-                primary_hover: ui.Color.from_rgb(0xffffffu32, 0.98),
-                primary_pressed: ui.Color.from_rgb(0xdbe4efu32, 0.92),
-                primary_ink: ui.Color.from_rgb(0x0d121au32, 1.0)
-            }
+        .Dark => (ui.Color.from_rgb(DARK_SPECS[ix].bg_base, 1.0), ui.Color.from_rgb(DARK_SPECS[ix].accent, 1.0))
+        .Light => (ui.Color.from_rgb(LIGHT_SPECS[ix].bg_base, 1.0), ui.Color.from_rgb(LIGHT_SPECS[ix].accent, 1.0))
+    }
+}
+
+/// Builds the exact OpenCode V2 semantic palette for `(scheme, mode)`. Zero heap allocations.
+pub fn ui_palette(scheme: ThemeScheme, mode: ThemeMode, glass_pct: i32, headless: bool) -> UiPalette {
+    let ix = scheme_index(scheme)
+    let sp = match mode {
+        .Dark => DARK_SPECS[ix]
+        .Light => LIGHT_SPECS[ix]
+    }
+    let is_dark = mode == .Dark
+    let g = clamp_glass_pct(glass_pct).to_f32() / 100.0
+    // Keep OpenCode's crisp, solid architectural surfaces with subtle desktop translucency when live.
+    let bg_alpha = if headless { 1.0 } else { 0.88 + g * 0.12 }
+
+    let bg_base = ui.Color.from_rgb(sp.bg_base, bg_alpha)
+    let bg_deep = ui.Color.from_rgb(sp.bg_deep, 1.0)
+    let layer_01 = ui.Color.from_rgb(sp.layer_01, 1.0)
+    let layer_02 = ui.Color.from_rgb(sp.layer_02, 1.0)
+    let layer_03 = ui.Color.from_rgb(sp.layer_03, 1.0)
+    let layer_04 = ui.Color.from_rgb(sp.layer_04, 1.0)
+    let accent = ui.Color.from_rgb(sp.accent, 1.0)
+    let accent_fill = ui.Color.from_rgb(sp.accent_fill, 1.0)
+    let accent_hover = ui.Color.from_rgb(sp.accent_hover, 1.0)
+    let contrast_bg = ui.Color.from_rgb(sp.contrast_bg, 1.0)
+    let contrast_ink = ui.Color.from_rgb(sp.contrast_ink, 1.0)
+
+    if is_dark {
+        let white = ui.Color.from_rgb(0xffffffu32, 1.0)
+        UiPalette {
+            dark: true,
+            bg_base_rgb: sp.bg_base,
+            accent_rgb: sp.accent,
+            bg_base,
+            bg_deep,
+            layer_01,
+            layer_02,
+            layer_03,
+            layer_04,
+            overlay_hover: white.with_alpha(0.06),
+            overlay_pressed: white.with_alpha(0.11),
+            btn_neutral: white.with_alpha(0.06),
+            btn_neutral_hover: white.with_alpha(0.11),
+            btn_neutral_pressed: white.with_alpha(0.16),
+            contrast_bg,
+            contrast_hover: ui.Color.mix_srgb(contrast_bg, bg_base, 0.12),
+            contrast_pressed: ui.Color.mix_srgb(contrast_bg, bg_base, 0.22),
+            contrast_ink,
+            border_muted: white.with_alpha(0.08),
+            border_base: white.with_alpha(0.11),
+            border_strong: white.with_alpha(0.20),
+            text_base: ui.Color.from_rgb(sp.text_base, 1.0),
+            text_muted: ui.Color.from_rgb(sp.text_muted, 1.0),
+            text_faint: ui.Color.from_rgb(sp.text_faint, 1.0),
+            icon_base: ui.Color.from_rgb(sp.icon_base, 1.0),
+            icon_muted: ui.Color.from_rgb(sp.icon_muted, 1.0),
+            accent,
+            accent_fill,
+            accent_hover,
+            accent_soft: accent.with_alpha(0.14),
+            accent_rim: accent.with_alpha(0.45),
+            danger: ui.Color.from_rgb(sp.danger, 1.0),
+            success: ui.Color.from_rgb(sp.success, 1.0)
         }
-        .Light => {
-            // Soft milky cumulus cloud glass
-            let bg_alpha = if headless { 0.98 } else { 0.66 + g * 0.26 }
-            let surf_alpha = if headless { 0.86 } else { 0.54 + g * 0.24 }
-            let cloud_base = ui.Color.from_rgb(0xf1f5fau32, bg_alpha)
-            let cloud_tint = ui.Color.mix_srgb(cloud_base, accent.with_alpha(bg_alpha), 0.05)
-            let dark_accent = ui.Color.mix_srgb(accent, ui.Color.from_rgb(0x1b2430u32, 1.0), 0.46)
-            UiPalette {
-                dark: false,
-                backdrop: cloud_tint,
-                surface: ui.Color.from_rgb(0xffffffu32, surf_alpha),
-                surface_hover: ui.Color.from_rgb(0xffffffu32, surf_alpha + 0.12),
-                surface_pressed: ui.Color.from_rgb(0xe6edf5u32, surf_alpha + 0.14),
-                surface_subtle: ui.Color.from_rgb(0xe7eef6u32, surf_alpha * 0.85),
-                pill_bg: ui.Color.from_rgb(0x182230u32, 0.09),
-                pill_active: dark_accent.with_alpha(0.16),
-                border: ui.Color.from_rgb(0x182230u32, 0.11),
-                border_soft: ui.Color.from_rgb(0x182230u32, 0.08),
-                divider: ui.Color.from_rgb(0x182230u32, 0.08),
-                text: ui.Color.from_rgb(0x141b25u32, 0.96),
-                muted: ui.Color.from_rgb(0x475567u32, 0.92),
-                subtle: ui.Color.from_rgb(0x617083u32, 0.88),
-                icon: ui.Color.from_rgb(0x1e2938u32, 0.94),
-                icon_muted: ui.Color.from_rgb(0x556375u32, 0.88),
-                accent: dark_accent,
-                accent_soft: dark_accent.with_alpha(0.14),
-                accent_rim: dark_accent.with_alpha(0.36),
-                accent_ink: dark_accent,
-                primary_bg: ui.Color.from_rgb(0x182230u32, 0.92),
-                primary_hover: ui.Color.from_rgb(0x253245u32, 0.96),
-                primary_pressed: ui.Color.from_rgb(0x0f1620u32, 1.0),
-                primary_ink: ui.Color.from_rgb(0xf7f9fcu32, 1.0)
-            }
+    } else {
+        let black = ui.Color.from_rgb(0x000000u32, 1.0)
+        UiPalette {
+            dark: false,
+            bg_base_rgb: sp.bg_base,
+            accent_rgb: sp.accent,
+            bg_base,
+            bg_deep,
+            layer_01,
+            layer_02,
+            layer_03,
+            layer_04,
+            overlay_hover: black.with_alpha(0.045),
+            overlay_pressed: black.with_alpha(0.085),
+            btn_neutral: ui.Color.from_rgb(sp.bg_base, 1.0),
+            btn_neutral_hover: layer_01,
+            btn_neutral_pressed: layer_02,
+            contrast_bg,
+            contrast_hover: ui.Color.mix_srgb(contrast_bg, ui.Color.from_rgb(0xffffffu32, 1.0), 0.14),
+            contrast_pressed: ui.Color.mix_srgb(contrast_bg, ui.Color.from_rgb(0xffffffu32, 1.0), 0.24),
+            contrast_ink,
+            border_muted: black.with_alpha(0.08),
+            border_base: black.with_alpha(0.11),
+            border_strong: black.with_alpha(0.20),
+            text_base: ui.Color.from_rgb(sp.text_base, 1.0),
+            text_muted: ui.Color.from_rgb(sp.text_muted, 1.0),
+            text_faint: ui.Color.from_rgb(sp.text_faint, 1.0),
+            icon_base: ui.Color.from_rgb(sp.icon_base, 1.0),
+            icon_muted: ui.Color.from_rgb(sp.icon_muted, 1.0),
+            accent,
+            accent_fill,
+            accent_hover,
+            accent_soft: accent.with_alpha(0.12),
+            accent_rim: accent.with_alpha(0.42),
+            danger: ui.Color.from_rgb(sp.danger, 1.0),
+            success: ui.Color.from_rgb(sp.success, 1.0)
         }
     }
 }
 
-pub fn build_glass_knobs(mode: ThemeMode, glass_pct: i32, accent_rgb: u32) -> ui.GlassKnobs {
+pub fn build_glass_knobs(scheme: ThemeScheme, mode: ThemeMode, glass_pct: i32) -> ui.GlassKnobs {
+    let ix = scheme_index(scheme)
+    let bg_rgb = match mode {
+        .Dark => DARK_SPECS[ix].bg_base
+        .Light => LIGHT_SPECS[ix].bg_base
+    }
     let g = clamp_glass_pct(glass_pct).to_f32() / 100.0
     let appearance: ui.GlassAppearance = match mode {
         .Dark => .Dark
         .Light => .Light
     }
     ui.GlassKnobs {
-        glass_opacity: 0.72 + g * 0.24,
-        frost_opacity: 0.48 + g * 0.34,
-        tint_alpha: if mode == .Dark { 0.12 } else { 0.08 },
-        corner_radius: 22.0,
-        tint_rgb: accent_rgb,
+        glass_opacity: 0.90 + g * 0.10,
+        frost_opacity: 0.78 + g * 0.20,
+        tint_alpha: 0.04,
+        corner_radius: 14.0,
+        tint_rgb: bg_rgb,
         style: .Regular,
         appearance
-    }
-}
-
-pub fn calm_glass_rim(p: UiPalette) -> ui.GlassRim {
-    ui.GlassRim {
-        width: 0.75,
-        glow_spread: 6.0,
-        glow: if p.dark { 0.14 } else { 0.08 },
-        prism: 0.06,
-        sheen: if p.dark { 0.42 } else { 0.55 },
-        corner: 0.45,
-        wash: if p.dark { 0.05 } else { 0.08 }
     }
 }
